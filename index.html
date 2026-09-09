@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -14,24 +14,104 @@
             --text-primary: #e0e0e0;
             --accent-blue: #3b82f6;
         }
-        body { background-color: var(--bg-color); color: var(--text-primary); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
-        .chat-container { border: 1px solid var(--border-color); background-color: var(--panel-color); box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-        .message-ai { background-color: #242424; border: 1px solid #333; }
-        .message-user { background-color: var(--accent-blue); color: white; }
-        .markdown-body pre { background-color: #0d0d0d; padding: 1rem; border-radius: 6px; overflow-x: auto; border: 1px solid #222; margin: 0.5rem 0; }
-        .markdown-body code { font-family: monospace; background-color: #333; padding: 2px 4px; border-radius: 4px; font-size: 0.9em; }
-        ::-webkit-scrollbar { width: 5px; }
-        ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
-        
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            font-family: system-ui, -apple-system, sans-serif;
+            overflow: hidden;
+        }
+
+        .chat-container {
+            border: 1px solid var(--border-color);
+            background-color: var(--panel-color);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .message-ai {
+            background-color: #242424;
+            border: 1px solid #333;
+        }
+
+        .message-user {
+            background-color: var(--accent-blue);
+            color: white;
+        }
+
+        .markdown-body pre {
+            background-color: #0d0d0d;
+            padding: 1rem;
+            border-radius: 6px;
+            overflow-x: auto;
+            border: 1px solid #222;
+            margin: 0.5rem 0;
+        }
+
+        .markdown-body code {
+            font-family: monospace;
+            background-color: #333;
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 3px;
+        }
+
         /* 正在输入动画 */
-        .typing { display: flex; gap: 4px; padding: 6px 0; }
-        .dot { width: 4px; height: 4px; background: #888; border-radius: 50%; animation: blink 1.4s infinite; }
-        .dot:nth-child(2) { animation-delay: 0.2s; }
-        .dot:nth-child(3) { animation-delay: 0.4s; }
-        @keyframes blink { 0%, 100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.2); } }
-        
-        .fade-in { animation: fadeIn 0.3s ease-in-out; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        .typing {
+            display: flex;
+            gap: 4px;
+            padding: 6px 0;
+        }
+
+        .dot {
+            width: 4px;
+            height: 4px;
+            background: #888;
+            border-radius: 50%;
+            animation: blink 1.4s infinite;
+        }
+
+        .dot:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .dot:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes blink {
+            0%, 100% {
+                opacity: 0.3;
+                transform: scale(0.8);
+            }
+            50% {
+                opacity: 1;
+                transform: scale(1.2);
+            }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(5px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
     </style>
 </head>
 <body class="h-screen flex items-center justify-center p-4">
@@ -39,101 +119,269 @@
         <header class="flex items-center justify-between px-6 py-4 border-b border-[#333]">
             <div class="flex items-center gap-3">
                 <div class="w-1.5 h-5 bg-blue-500 rounded-full"></div>
-                <h1 class="text-md font-semibold tracking-tight">CODESYS <span class="text-blue-500">AI</span></h1>
+                <h1 class="text-md font-semibold tracking-tight">
+                    CODESYS <span class="text-blue-500">AI</span>
+                </h1>
             </div>
-            <div id="status-box" class="flex items-center gap-2 px-3 py-1 rounded-full bg-black/40 border border-[#333]">
-                <div id="status-dot" class="w-2 h-2 rounded-full bg-gray-600"></div>
-                <span id="status-text" class="text-[10px] text-gray-500 font-bold uppercase">Connecting</span>
+
+            <div class="flex items-center gap-2">
+                <button id="settings-btn"
+                        class="px-3 py-1 rounded-full bg-black/40 border border-[#333] text-[10px] text-gray-400 font-bold uppercase hover:text-white hover:border-blue-500/50 transition-all">
+                    Settings
+                </button>
+                <div id="status-box" class="flex items-center gap-2 px-3 py-1 rounded-full bg-black/40 border border-[#333]">
+                    <div id="status-dot" class="w-2 h-2 rounded-full bg-gray-600"></div>
+                    <span id="status-text" class="text-[10px] text-gray-500 font-bold uppercase">Connecting</span>
+                </div>
             </div>
         </header>
 
         <main id="chat-box" class="flex-1 overflow-y-auto p-6 space-y-6">
-            <div id="welcome-msg" class="text-center py-20 opacity-20"><p class="text-sm italic">Waiting for instructions...</p></div>
+            <div id="welcome-msg" class="text-center py-20 opacity-20">
+                <p class="text-sm italic">Waiting for instructions...</p>
+            </div>
         </main>
 
         <footer class="p-6 border-t border-[#333]">
             <div class="flex gap-2 bg-[#252525] border border-[#444] rounded-xl p-1.5 focus-within:border-blue-500/50 transition-all">
-                <input type="text" id="user-input" placeholder="Ask anything..." class="flex-1 bg-transparent border-none outline-none px-3 text-sm text-white">
-                <button id="send-btn" class="bg-white text-black text-xs font-bold px-5 py-2 rounded-lg hover:bg-gray-200 transition-all">SEND</button>
+                <input type="text" id="user-input" placeholder="Ask anything..."
+                       class="flex-1 bg-transparent border-none outline-none px-3 text-sm text-white">
+                <button id="send-btn"
+                        class="bg-white text-black text-xs font-bold px-5 py-2 rounded-lg hover:bg-gray-200 transition-all">
+                    SEND
+                </button>
             </div>
         </footer>
     </div>
-    <script>
-        const chatBox = document.getElementById('chat-box');
-        const userInput = document.getElementById('user-input');
-        const sendBtn = document.getElementById('send-btn');
-        const statusDot = document.getElementById('status-dot');
-        const statusText = document.getElementById('status-text');
 
-        async function checkStatus() {
-            try {
-                const res = await fetch('/api/status');
-                const data = await res.json();
-                if (data.backend === 'online') {
-                    statusDot.className = `w-2 h-2 rounded-full ${data.mcp_ready ? 'bg-green-500' : 'bg-yellow-500'}`;
-                    statusText.textContent = data.mcp_ready ? 'Online' : 'No MCP';
-                }
-            } catch (e) {
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="fixed inset-0 hidden items-center justify-center bg-black/70 z-50 p-4">
+        <div class="w-full max-w-lg rounded-2xl bg-[#1a1a1a] border border-[#333] shadow-2xl">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-[#333]">
+                <h2 class="text-base font-semibold text-white">Settings</h2>
+                <button id="close-settings-btn" class="text-gray-400 hover:text-white text-2xl leading-none">×</button>
+            </div>
+
+            <div class="px-6 py-5 space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-gray-400 mb-2">API Key</label>
+                    <input id="api-key-input"
+                           type="password"
+                           class="w-full bg-[#252525] border border-[#444] rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
+                           placeholder="Enter API key">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-gray-400 mb-2">Base URL</label>
+                    <input id="base-url-input"
+                           type="text"
+                           class="w-full bg-[#252525] border border-[#444] rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
+                           placeholder="https://example.com/v1">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-gray-400 mb-2">Model Name</label>
+                    <input id="model-name-input"
+                           type="text"
+                           class="w-full bg-[#252525] border border-[#444] rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
+                           placeholder="gemini-3-flash-preview">
+                    <p class="mt-2 text-[11px] text-gray-500">
+                        保存时会写成 <code class="text-gray-300">default_model: generic.&lt;model&gt;</code>
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 px-6 py-4 border-t border-[#333]">
+                <button id="cancel-settings-btn"
+                        class="px-4 py-2 rounded-lg bg-[#252525] border border-[#444] text-sm text-gray-300 hover:text-white">
+                    Cancel
+                </button>
+                <button id="save-settings-btn"
+                        class="px-4 py-2 rounded-lg bg-blue-500 text-sm font-bold text-white hover:bg-blue-600">
+                    Save
+                </button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    // 请注意这里是8000，不是8080！
+    const API_BASE = 'http://127.0.0.1:8000';
+
+    const chatBox = document.getElementById('chat-box');
+    const userInput = document.getElementById('user-input');
+    const sendBtn = document.getElementById('send-btn');
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+
+    const settingsBtn = document.getElementById('settings-btn');
+    const settingsModal = document.getElementById('settings-modal');
+    const closeSettingsBtn = document.getElementById('close-settings-btn');
+    const cancelSettingsBtn = document.getElementById('cancel-settings-btn');
+    const saveSettingsBtn = document.getElementById('save-settings-btn');
+    const apiKeyInput = document.getElementById('api-key-input');
+    const baseUrlInput = document.getElementById('base-url-input');
+    const modelNameInput = document.getElementById('model-name-input');
+
+    const markedAvailable = typeof window.marked !== 'undefined';
+
+    function addMsg(type, text, isLoading = false) {
+        const welcome = document.getElementById('welcome-msg');
+        if (welcome) welcome.remove();
+
+        const div = document.createElement('div');
+        div.className = `fade-in flex ${type === 'user' ? 'justify-end' : 'justify-start'} mb-4`;
+
+        const bubble = document.createElement('div');
+        bubble.className = `max-w-[80%] px-4 py-2 rounded-2xl ${type === 'user' ? 'message-user' : 'message-ai'}`;
+
+        if (isLoading) {
+            bubble.innerHTML = `<div class="typing"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>`;
+            bubble.id = 'temp-loading';
+        } else {
+            if (markedAvailable) {
+                bubble.innerHTML = marked.parse(text);
+            } else {
+                bubble.textContent = text;
+            }
+        }
+
+        div.appendChild(bubble);
+        chatBox.appendChild(div);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    async function checkStatus() {
+        try {
+            const res = await fetch(`${API_BASE}/api/status`);
+            const data = await res.json();
+
+            if (data.backend === 'online') {
+                statusDot.className = `w-2 h-2 rounded-full ${data.mcp_ready ? 'bg-green-500' : 'bg-yellow-500'}`;
+                statusText.textContent = data.mcp_ready ? 'Online' : 'No MCP';
+                if (data.mcp_ready) clearInterval(statusTimer);
+            } else if (data.backend === 'error') {
                 statusDot.className = 'w-2 h-2 rounded-full bg-red-500';
+                statusText.textContent = 'Error';
+                clearInterval(statusTimer);
+                addMsg('ai', `⚠️ **后端初始化失败**，请查看安装目录下的 \`backend.log\` 文件。\n\n**错误信息**: ${data.error || '未知错误'}`);
+            } else {
+                statusDot.className = 'w-2 h-2 rounded-full bg-gray-500';
                 statusText.textContent = 'Offline';
             }
+        } catch (e) {
+            statusDot.className = 'w-2 h-2 rounded-full bg-gray-500';
+            statusText.textContent = 'Connecting';
         }
-        setInterval(checkStatus, 5000); checkStatus();
+    }
 
-        function addMsg(role, content, isTemp = false) {
-            const welcome = document.getElementById('welcome-msg');
-            if (welcome) welcome.remove();
+    async function send() {
+        const text = userInput.value.trim();
+        if (!text) return;
 
-            const div = document.createElement('div');
-            div.className = `flex w-full ${role === 'user' ? 'justify-end' : 'justify-start'} fade-in`;
-            if (isTemp) div.id = 'temp-loading';
+        addMsg('user', text);
+        userInput.value = '';
+        userInput.disabled = sendBtn.disabled = true;
+        addMsg('ai', '', true);
 
-            const inner = document.createElement('div');
-            inner.className = `max-w-[85%] px-4 py-3 rounded-xl text-sm ${role === 'user' ? 'message-user rounded-tr-none' : 'message-ai rounded-tl-none text-gray-300 markdown-body'}`;
-            
-            if (isTemp) {
-                inner.innerHTML = '<div class="typing"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>';
-            } else if (role === 'user') {
-                inner.textContent = content;
+        try {
+            const res = await fetch(`${API_BASE}/api/chat`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: text })
+            });
+
+            const data = await res.json();
+            const temp = document.getElementById('temp-loading');
+            if (temp) temp.remove();
+
+            if (res.ok) {
+                addMsg('ai', data.response);
             } else {
-                inner.innerHTML = marked.parse(content);
+                addMsg('ai', `❌ **请求出错**: ${data.detail}\n\n(详细堆栈请在安装目录下的 backend.log 中查看)`);
             }
-            
-            div.appendChild(inner); chatBox.appendChild(div);
-            chatBox.scrollTo({ top: chatBox.scrollHeight, behavior: 'smooth' });
+        } catch (e) {
+            const temp = document.getElementById('temp-loading');
+            if (temp) temp.remove();
+            addMsg('ai', '❌ **连接错误**：无法连接到后端服务。请确认后端是否已启动。');
+        } finally {
+            userInput.disabled = sendBtn.disabled = false;
+            userInput.focus();
         }
+    }
 
-        async function send() {
-            const text = userInput.value.trim(); if (!text) return;
-            addMsg('user', text); 
-            userInput.value = '';
-            userInput.disabled = sendBtn.disabled = true;
+    async function loadSettings() {
+        const res = await fetch(`${API_BASE}/api/settings`);
+        const data = await res.json();
 
-            // 1. 先添加加载动画气泡
-            addMsg('ai', '', true);
+        apiKeyInput.value = data.api_key || '';
+        baseUrlInput.value = data.base_url || '';
+        modelNameInput.value = data.model_name || '';
+    }
 
-            try {
-                const res = await fetch('/api/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ message: text })
-                });
-                const data = await res.json();
-                
-                // 2. 移除加载气泡
-                const temp = document.getElementById('temp-loading');
-                if (temp) temp.remove();
-                
-                // 3. 显示真实回答
-                addMsg('ai', res.ok ? data.response : 'Error: ' + data.detail);
-            } catch (e) { 
-                const temp = document.getElementById('temp-loading');
-                if (temp) temp.remove();
-                addMsg('ai', 'Connection error.'); 
+    function openSettings() {
+        settingsModal.classList.remove('hidden');
+        settingsModal.classList.add('flex');
+        loadSettings().catch(() => {
+            addMsg('ai', '❌ 无法读取设置');
+        });
+    }
+
+    function closeSettings() {
+        settingsModal.classList.add('hidden');
+        settingsModal.classList.remove('flex');
+    }
+
+    async function saveSettings() {
+        saveSettingsBtn.disabled = true;
+
+        try {
+            const res = await fetch(`${API_BASE}/api/settings`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    api_key: apiKeyInput.value,
+                    base_url: baseUrlInput.value.trim(),
+                    model_name: modelNameInput.value.trim(),
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.detail || '保存失败');
             }
-            finally { userInput.disabled = sendBtn.disabled = false; userInput.focus(); }
+
+            closeSettings();
+            addMsg('ai', '✅ 设置已保存');
+        } catch (e) {
+            addMsg('ai', `❌ 保存失败：${e.message}`);
+        } finally {
+            saveSettingsBtn.disabled = false;
         }
-        sendBtn.onclick = send; userInput.onkeypress = (e) => { if (e.key === 'Enter') send(); };
-    </script>
+    }
+
+    sendBtn.onclick = send;
+    userInput.onkeypress = (e) => {
+        if (e.key === 'Enter') send();
+    };
+
+    settingsBtn.onclick = openSettings;
+    closeSettingsBtn.onclick = closeSettings;
+    cancelSettingsBtn.onclick = closeSettings;
+    saveSettingsBtn.onclick = saveSettings;
+
+    settingsModal.addEventListener('click', (e) => {
+        if (e.target === settingsModal) closeSettings();
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !settingsModal.classList.contains('hidden')) {
+            closeSettings();
+        }
+    });
+
+    checkStatus();
+    const statusTimer = setInterval(checkStatus, 2000);
+</script>
 </body>
 </html>

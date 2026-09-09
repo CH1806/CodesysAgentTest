@@ -1,62 +1,248 @@
 import os
+import sys
+import logging
+import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
+import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from fast_agent import FastAgent
 
-# 1. 路径与配置初始化
-BASE_DIR = Path("D:/fast-agent-main/fast-agent-main")
-HOME_DIR = BASE_DIR / ".fast-agent"
-CONFIG_PATH = HOME_DIR / "fast-agent.yaml"
 
-# 创建 FastAgent 实例
-fast = FastAgent(
-    "codesys-assistant-api",
-    config_path=str(CONFIG_PATH),
-    home=str(HOME_DIR),
-    parse_cli_args=False,
+# 在开发阶段拿到app.py路径，打包之后拿到.exe路径
+def get_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+# 拿到系统用户目录，然后拼接上codesys-app，作为运行时目录
+# 这里可以写入，同时不会被tauri监视。
+def get_runtime_dir() -> Path:
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        return Path(local_app_data) / "codesys-app"
+    return Path.home() / "AppData" / "Local" / "codesys-app"
+
+
+BASE_DIR = get_base_dir()
+
+# 拿到最初的配置文件，这个是在tauri监视的路径中的
+BUNDLED_CONFIG_DIR = BASE_DIR / ".fast-agent"
+BUNDLED_CONFIG_PATH = BUNDLED_CONFIG_DIR / "fast-agent.yaml"
+
+# MCP配置文件和运行时会写入的文件，都写到用户目录下，不放在被tauri监视的路径中，避免反复重启。
+RUNTIME_DIR = get_runtime_dir()
+RUNTIME_CONFIG_DIR = RUNTIME_DIR / ".fast-agent"
+RUNTIME_CONFIG_PATH = RUNTIME_CONFIG_DIR / "fast-agent.yaml"
+RUNTIME_HOME_DIR = RUNTIME_DIR / "fast-agent-home"
+WORKDIR_DIR = RUNTIME_DIR / "workdir"
+LOG_PATH = RUNTIME_DIR / "backend.log"
+
+BUNDLED_SECRETS_PATH = BUNDLED_CONFIG_DIR / "fast-agent.secrets.yaml"
+RUNTIME_SECRETS_PATH = RUNTIME_HOME_DIR / "fast-agent.secrets.yaml"
+
+# 确保所有运行时目录存在
+RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+RUNTIME_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+RUNTIME_HOME_DIR.mkdir(parents=True, exist_ok=True)
+WORKDIR_DIR.mkdir(parents=True, exist_ok=True)
+
+# 日志写到运行时目录
+logging.basicConfig(
+    filename=str(LOG_PATH),
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    encoding="utf-8",
 )
+logger = logging.getLogger("codesys-backend")
 
-# 2. 定义助手（Agent）
-@fast.agent(
-    name="codesys_helper",
-    instruction="你是一个 CODESYS 自动化专家助手。请使用中文回答。你拥有操作本地 CODESYS 的能力。当用户询问项目信息、变量、代码生成或逻辑诊断时，请务必调用 codesys MCP 服务器中的工具。",
-    servers=["codesys"],
-    default=True,
-)
-async def agent_definition():
-    pass
 
-# 3. 数据模型
+def read_yaml_file(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    with open(path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def write_yaml_file(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
+
+def ensure_mcp_config() -> None:
+    """
+    确保配置文件存在且 MCP 路径正确。
+    1. 如果运行时配置不存在，从模板复制一份。
+    2. 如果已存在，检查 command 和 workdir 是否与当前环境一致，若不一致才更新。
+    """
+    # ---- 第1步：如果运行时配置不存在，从模板复制 ----
+    if not RUNTIME_CONFIG_PATH.exists():
+        if BUNDLED_CONFIG_PATH.exists():
+            shutil.copy2(BUNDLED_CONFIG_PATH, RUNTIME_CONFIG_PATH)
+            logger.info(f"已从模板初始化运行时配置: {RUNTIME_CONFIG_PATH}")
+        else:
+            logger.warning("模板配置文件不存在，请确保 .fast-agent/fast-agent.yaml 已打包")
+            return
+
+    if not RUNTIME_SECRETS_PATH.exists():
+        if BUNDLED_SECRETS_PATH.exists():
+            shutil.copy2(BUNDLED_SECRETS_PATH, RUNTIME_SECRETS_PATH)
+            logger.info(f"已从模板初始化运行时 secrets: {RUNTIME_SECRETS_PATH}")
+        else:
+            RUNTIME_SECRETS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            RUNTIME_SECRETS_PATH.write_text("", encoding="utf-8")
+
+
+    # ---- 第2步：读取运行时配置 ----
+    with open(RUNTIME_CONFIG_PATH, "r", encoding="utf-8") as f:
+        config = yaml.safe_load(f) or {}
+
+    # 确保嵌套结构存在
+    config.setdefault("mcp", {})
+    config["mcp"].setdefault("servers", {})
+    config["mcp"]["servers"].setdefault("codesys", {})
+
+    # 构造期望的路径
+    mcp_exe_path = BASE_DIR / "mcptoolkit-for-codesys" / "mcptoolkit-for-codesys.exe"
+    expected_command = str(mcp_exe_path)
+    expected_workdir = str(WORKDIR_DIR)
+
+    # 获取当前值
+    current_command = config["mcp"]["servers"]["codesys"].get("command")
+    current_env = config["mcp"]["servers"]["codesys"].get("env", {})
+    current_workdir = current_env.get("MCPTOOLKIT_WORKDIR")
+
+    # 检查是否需要更新
+    need_update = False
+    if current_command != expected_command:
+        need_update = True
+        logger.info("command 需要更新: %s -> %s", current_command, expected_command)
+    if current_workdir != expected_workdir:
+        need_update = True
+        logger.info("workdir 需要更新: %s -> %s", current_workdir, expected_workdir)
+
+    # ---- 第3步：仅当需要时才写入 ----
+    if not need_update:
+        logger.info("MCP 配置已是最新，无需更新")
+        return
+
+    # 更新配置
+    config["mcp"]["servers"]["codesys"]["command"] = expected_command
+    if "env" not in config["mcp"]["servers"]["codesys"]:
+        config["mcp"]["servers"]["codesys"]["env"] = {}
+    config["mcp"]["servers"]["codesys"]["env"]["MCPTOOLKIT_WORKDIR"] = expected_workdir
+
+    # 删除可能残留的 cwd
+    if "cwd" in config["mcp"]["servers"]["codesys"]:
+        del config["mcp"]["servers"]["codesys"]["cwd"]
+
+    # 写回文件
+    with open(RUNTIME_CONFIG_PATH, "w", encoding="utf-8") as f:
+        yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
+
+    logger.info("MCP 配置已更新: command=%s", expected_command)
+
+
+# ---- 以下为 FastAPI 相关代码 ----
 class ChatRequest(BaseModel):
     message: str
 
+
 class ChatResponse(BaseModel):
     response: str
+
 
 class StatusResponse(BaseModel):
     backend: str
     mcp_ready: bool
     active_servers: List[str]
+    error: Optional[str] = None
 
-# 4. 生命周期管理
+
+class SettingsResponse(BaseModel):
+    api_key: str
+    base_url: str
+    model_name: str
+
+
+class SettingsUpdateRequest(BaseModel):
+    api_key: str
+    base_url: str
+    model_name: str
+
+
+def _model_name_from_default_model(default_model: str | None) -> str:
+    if not default_model:
+        return ""
+    prefix = "generic."
+    if default_model.startswith(prefix):
+        return default_model[len(prefix):]
+    return default_model
+
+
+def _default_model_from_model_name(model_name: str) -> str:
+    model_name = model_name.strip()
+    if not model_name:
+        return ""
+    return f"generic.{model_name}"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print(f"[*] 正在初始化 FastAgent 引擎...")
-    async with fast.run() as agents:
-        app.state.agents = agents
-        print("[+] 引擎已就绪，等待连接。")
+    logger.info("[*] 正在初始化 FastAgent 引擎...")
+
+    # 确保配置文件存在且正确
+    ensure_mcp_config()
+
+    # ---- 合并 secrets 到 config ----
+    config = read_yaml_file(RUNTIME_CONFIG_PATH)
+    secrets = read_yaml_file(RUNTIME_SECRETS_PATH)
+
+    # 如果 secrets 中有 api_key，合并到 config 中
+    if secrets.get("generic", {}).get("api_key"):
+        config.setdefault("generic", {})
+        config["generic"]["api_key"] = secrets["generic"]["api_key"]
+        # 写回 config 文件，让 FastAgent 能读取到
+        write_yaml_file(RUNTIME_CONFIG_PATH, config)
+        logger.info("已从 secrets 合并 api_key 到 config")
+    # ---- 合并结束 ----
+
+    # 创建 FastAgent 实例，使用运行时配置文件
+    fast = FastAgent(
+        "codesys-assistant-api",
+        config_path=str(RUNTIME_CONFIG_PATH),
+        home=str(RUNTIME_HOME_DIR),
+        parse_cli_args=False,
+    )
+
+    @fast.agent(
+        name="codesys_helper",
+        instruction="你是一个 CODESYS 自动化专家助手。请使用中文回答。你拥有操作本地 CODESYS 的能力。当用户询问项目信息、变量、代码生成或逻辑诊断时，请务必调用 codesys MCP 服务器中的工具。",
+        servers=["codesys"],
+        default=True,
+    )
+    async def agent_definition():
+        pass
+
+    try:
+        async with fast.run() as agents:
+            app.state.agents = agents
+            logger.info("[+] 引擎已就绪，等待连接。")
+            yield
+    except Exception as e:
+        logger.error("[!] 引擎初始化失败: %s", e, exc_info=True)
+        app.state.agents = None
+        app.state.backend_error = str(e)
         yield
-    print("[*] 正在关闭引擎...")
+
+    logger.info("[*] 正在关闭引擎...")
 
 app = FastAPI(lifespan=lifespan)
 
-# 5. 跨域配置
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -64,41 +250,121 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 6. 路由接口
+
 @app.get("/")
-async def serve_index():
-    return FileResponse(BASE_DIR / "index.html")
+async def root():
+    return {"message": "后端 API 运行中，前端请访问 http://localhost:1420"}
+
 
 @app.get("/api/status", response_model=StatusResponse)
 async def get_status():
     if not hasattr(app.state, "agents") or app.state.agents is None:
-        return StatusResponse(backend="offline", mcp_ready=False, active_servers=[])
-    
+        error_msg = getattr(app.state, "backend_error", "未知错误")
+        logger.error("状态检测失败: %s", error_msg)
+        return StatusResponse(
+            backend="error",
+            mcp_ready=False,
+            active_servers=[],
+            error=error_msg,
+        )
+
     try:
-        # 获取当前挂载到 agent 的服务器列表 (需要 await)
         servers = await app.state.agents.list_attached_mcp_servers("codesys_helper")
         return StatusResponse(
             backend="online",
             mcp_ready="codesys" in servers,
-            active_servers=servers
+            active_servers=servers,
         )
     except Exception as e:
-        print(f"Status check error: {e}")
-        return StatusResponse(backend="online", mcp_ready=False, active_servers=[])
+        logger.error("状态检查异常: %s", e, exc_info=True)
+        return StatusResponse(
+            backend="online",
+            mcp_ready=False,
+            active_servers=[],
+            error=str(e),
+        )
+
 
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     if not hasattr(app.state, "agents") or app.state.agents is None:
         raise HTTPException(status_code=503, detail="系统正在启动中，请稍候...")
-    
+
     try:
-        # 发送消息给 Agent
         result = await app.state.agents.send(req.message)
         return ChatResponse(response=str(result))
     except Exception as e:
-        print(f"Chat error: {e}")
+        logger.error("聊天请求出错: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+@app.get("/api/settings", response_model=SettingsResponse)
+async def get_settings():
+    config = read_yaml_file(RUNTIME_CONFIG_PATH)
+    secrets = read_yaml_file(RUNTIME_SECRETS_PATH)
+
+    generic_config = config.get("generic", {}) if isinstance(config.get("generic"), dict) else {}
+    generic_secrets = secrets.get("generic", {}) if isinstance(secrets.get("generic"), dict) else {}
+
+    return SettingsResponse(
+        api_key=str(generic_secrets.get("api_key", "")),
+        base_url=str(generic_config.get("base_url", "")),
+        model_name=_model_name_from_default_model(
+            str(config.get("default_model", ""))
+        ),
+    )
+
+@app.post("/api/settings", response_model=SettingsResponse)
+async def save_settings(req: SettingsUpdateRequest):
+    config = read_yaml_file(RUNTIME_CONFIG_PATH)
+    secrets = read_yaml_file(RUNTIME_SECRETS_PATH)
+
+    config.setdefault("generic", {})
+    if not isinstance(config["generic"], dict):
+        config["generic"] = {}
+
+    secrets.setdefault("generic", {})
+    if not isinstance(secrets["generic"], dict):
+        secrets["generic"] = {}
+
+    # 写入 base_url 和 model_name
+    config["generic"]["base_url"] = req.base_url.strip()
+    config["default_model"] = _default_model_from_model_name(req.model_name)
+
+    # ⬇️ 关键：同时将 api_key 写入 config（FastAgent 读取的文件）
+    api_key = req.api_key.strip()
+    if api_key:
+        config["generic"]["api_key"] = api_key
+    else:
+        config["generic"].pop("api_key", None)  # 如果清空了就删除
+
+    # 同时保存到 secrets（用于前端显示）
+    if api_key:
+        secrets["generic"]["api_key"] = api_key
+    else:
+        secrets["generic"].pop("api_key", None)
+
+    write_yaml_file(RUNTIME_CONFIG_PATH, config)
+    write_yaml_file(RUNTIME_SECRETS_PATH, secrets)
+
+    logger.info("settings 已更新")
+    return SettingsResponse(
+        api_key=str(secrets["generic"].get("api_key", "")),
+        base_url=str(config["generic"].get("base_url", "")),
+        model_name=_model_name_from_default_model(str(config.get("default_model", ""))),
+    )
+
 
 if __name__ == "__main__":
     import uvicorn
+
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setLevel(logging.INFO)
+    console_handler.setFormatter(
+        logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    )
+
+    root_logger = logging.getLogger()
+    root_logger.addHandler(console_handler)
+    root_logger.setLevel(logging.INFO)
+
     uvicorn.run(app, host="127.0.0.1", port=8000)

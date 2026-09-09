@@ -1,0 +1,4 @@
+# fast-agent-mcp build manifest
+package_name=fast-agent-mcp
+version=0.10.9
+build_timestamp=2026-08-17T09:03:38.512283+00:00
