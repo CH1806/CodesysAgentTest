@@ -1,0 +1,35 @@
+default_model: generic.gemini-3-flash-preview
+generic:
+  base_url: https://tokenbaby.org/v1
+logger:
+  progress_display: true
+  show_chat: true
+  show_tools: true
+  streaming: markdown
+  truncate_tools: true
+mcp:
+  client:
+    auto_sampling: true
+  defaults:
+    include_instructions: true
+    protocol_mode: auto
+    reconnect_on_disconnect: true
+  diagnostics:
+    enabled: true
+    timeline:
+      step_seconds: 15
+      steps: 20
+  servers:
+    codesys:
+      args:
+      - --sp
+      - '22'
+      command: 
+        D:\fast-agent-main\fast-agent-main1111\fast-agent-main\mcptoolkit-for-codesys\mcptoolkit-for-codesys.exe
+      env:
+        MCPTOOLKIT_WORKDIR: 
+          D:\fast-agent-main\fast-agent-main1111\fast-agent-main\workdir
+
+model_references:
+  system:
+    last_used: generic.llama3.2

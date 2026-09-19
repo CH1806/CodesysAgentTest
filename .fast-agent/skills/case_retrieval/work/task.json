@@ -1,0 +1,28 @@
+{
+  "name": "TEMPERATURE_PID_CONTROL",
+  "title": "Temperature PID Controller with Alarms and Safety Interlocks",
+  "description": "Temperature control function block using PID control for heating and cooling output. Includes manual and auto mode selection, high and low temperature alarm thresholds, over-temperature force shutdown, alarm reset capability, and sensor open/short circuit fault detection.",
+  "type": "FUNCTION_BLOCK",
+  "input": [
+    {"name": "rTempCurrent", "type": "REAL", "description": "Current measured temperature value in deg C"},
+    {"name": "rTempSet", "type": "REAL", "description": "Temperature setpoint value in deg C"},
+    {"name": "bAutoMode", "type": "BOOL", "description": "True for Auto mode, False for Manual mode"},
+    {"name": "rManualHeatOut", "type": "REAL", "description": "Manual heating output percentage (0..100)"},
+    {"name": "rManualCoolOut", "type": "REAL", "description": "Manual cooling output percentage (0..100)"},
+    {"name": "rHighTempLimit", "type": "REAL", "description": "High temperature alarm threshold"},
+    {"name": "rLowTempLimit", "type": "REAL", "description": "Low temperature alarm threshold"},
+    {"name": "rOverTempShutdownLimit", "type": "REAL", "description": "Over-temperature emergency shutdown threshold"},
+    {"name": "rSensorMinValid", "type": "REAL", "description": "Minimum valid temperature reading for short circuit detection (-50.0)"},
+    {"name": "rSensorMaxValid", "type": "REAL", "description": "Maximum valid temperature reading for open circuit detection (500.0)"},
+    {"name": "bReset", "type": "BOOL", "description": "Alarm reset signal"}
+  ],
+  "output": [
+    {"name": "rHeatOut", "type": "REAL", "description": "Heating output percentage (0..100)"},
+    {"name": "rCoolOut", "type": "REAL", "description": "Cooling output percentage (0..100)"},
+    {"name": "bHighTempAlarm", "type": "BOOL", "description": "High temperature alarm active"},
+    {"name": "bLowTempAlarm", "type": "BOOL", "description": "Low temperature alarm active"},
+    {"name": "bSensorFault", "type": "BOOL", "description": "Sensor open or short circuit fault detected"},
+    {"name": "bShutdownActive", "type": "BOOL", "description": "Over-temperature shutdown active"}
+  ],
+  "in/out": []
+}

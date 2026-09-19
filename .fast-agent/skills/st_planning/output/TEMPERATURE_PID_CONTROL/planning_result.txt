@@ -1,0 +1,110 @@
+This task is classified as a **process control task** because it involves dynamic closed-loop feedback control (PID control for temperature), physical safety interlocks, mode switching (Auto/Manual), state-based alarm handling, and system fault management executing continuously across PLC scan cycles.
+
+---
+
+### 1. Control States Analysis
+
+The system operates across several defined control states and operational modes:
+
+1. **Safety Shutdown State (Highest Priority)**:
+   - Entered when an over-temperature condition occurs or a sensor hardware fault is detected.
+   - Outputs for both heating and cooling are forcefully locked to 0.0% to protect equipment and personnel.
+   - PID internal integrators are held in reset to avoid integral windup during emergency stops.
+
+2. **Sensor Fault State**:
+   - Triggered when measured temperature falls below the valid minimum threshold (short circuit) or exceeds the valid maximum threshold (open circuit).
+   - Indicated via dedicated fault output and forces safety shutdown.
+
+3. **Manual Control Mode**:
+   - Active when `bAutoMode` is False and no safety shutdown or sensor fault is present.
+   - Heating and cooling outputs directly follow user-defined manual setpoints, clamped within valid physical ranges (0.0% to 100.0%).
+   - PID controller tracking is updated to enable seamless, bump-less transitions when switching back to Auto mode.
+
+4. **Automatic PID Control Mode**:
+   - Active when `bAutoMode` is True and no safety shutdown or sensor fault is present.
+   - The PID controller dynamically calculates error between setpoint and process value.
+   - Positive output demand drives the heating output (0.0% to 100.0%), while negative output demand drives the cooling output (0.0% to 100.0%).
+
+5. **Alarm Monitoring States (Concurrent)**:
+   - **High Temperature Alarm**: Active when process temperature reaches or exceeds the high limit threshold.
+   - **Low Temperature Alarm**: Active when process temperature falls to or below the low limit threshold.
+
+---
+
+### 2. State Transition Events and Conditions
+
+- **Normal Operations to Safety Shutdown**:
+  - Event: `rTempCurrent >= rOverTempShutdownLimit` OR `bSensorFault` becomes True.
+  - Action: Immediately activate `bShutdownActive` latch and set outputs to zero.
+
+- **Safety Shutdown / Fault Clear (Reset)**:
+  - Event: Detection of a rising edge on `bReset` input AND `rTempCurrent < rOverTempShutdownLimit` AND `bSensorFault` is False.
+  - Action: Clear `bShutdownActive` flag and clear active latched alarms.
+
+- **Sensor Fault Detection**:
+  - Event: `rTempCurrent < rSensorMinValid` (Short Circuit) OR `rTempCurrent > rSensorMaxValid` (Open Circuit).
+  - Action: Set `bSensorFault` flag to True.
+
+- **Sensor Fault Clear**:
+  - Event: Detection of a rising edge on `bReset` input AND `rSensorMinValid <= rTempCurrent <= rSensorMaxValid`.
+  - Action: Clear `bSensorFault` flag.
+
+- **Manual / Auto Mode Switch**:
+  - Event: Transition of `bAutoMode` signal state when no shutdown is active.
+  - Action: Switch reference output paths between manual command values and PID dynamic calculation outputs.
+
+---
+
+### 3. Algorithmic Workflow and Control Logic
+
+The function block executes the following structured workflow sequentially during each PLC scan cycle:
+
+#### Step 1: Input Signal Edge Detection & Sampling
+1. Store the previous scan cycle's state of the reset input in a static memory variable.
+2. Evaluate the rising edge condition of `bReset` by verifying if the current reset input is True while its saved previous cycle state was False.
+
+#### Step 2: Sensor Health & Validity Checking
+1. Compare `rTempCurrent` against valid boundaries:
+   - If `rTempCurrent` is less than `rSensorMinValid` (indicating short circuit) or greater than `rSensorMaxValid` (indicating open circuit), set `bSensorFault` to True.
+2. If `bSensorFault` is True, bypass standard alarm checks and immediately trigger the safety interlock mechanism.
+
+#### Step 3: Safety Interlock and Over-Temperature Protection
+1. Check if `rTempCurrent` has reached or exceeded `rOverTempShutdownLimit`.
+2. If over-temperature condition is met OR `bSensorFault` is True, latch the static emergency shutdown flag and set output `bShutdownActive` to True.
+3. If a rising edge on `bReset` is detected:
+   - If `rTempCurrent` is below `rOverTempShutdownLimit` and `bSensorFault` is False, clear the shutdown latch (`bShutdownActive` = False).
+   - If `rSensorMinValid <= rTempCurrent <= rSensorMaxValid`, clear `bSensorFault`.
+
+#### Step 4: Temperature Threshold Alarm Evaluation
+1. **High Temperature Alarm**:
+   - If `bSensorFault` is False and `rTempCurrent >= rHighTempLimit`, set `bHighTempAlarm` to True.
+   - If a rising edge on `bReset` occurs and `rTempCurrent < rHighTempLimit`, set `bHighTempAlarm` to False.
+2. **Low Temperature Alarm**:
+   - If `bSensorFault` is False and `rTempCurrent <= rLowTempLimit`, set `bLowTempAlarm` to True.
+   - If a rising edge on `bReset` occurs and `rTempCurrent > rLowTempLimit`, set `bLowTempAlarm` to False.
+
+#### Step 5: Control Output Calculation
+1. **If Shutdown Active (`bShutdownActive` = True) or Sensor Fault Active (`bSensorFault` = True)**:
+   - Force `rHeatOut` to 0.0%.
+   - Force `rCoolOut` to 0.0%.
+   - Clear and reset all PID internal memory variables (integral sum and error history) to prevent integral windup.
+
+2. **If System Operating Normally (`bShutdownActive` = False and `bSensorFault` = False)**:
+   - **Manual Mode (`bAutoMode` = False)**:
+     - Assign `rHeatOut` from `rManualHeatOut`, clamped between 0.0% and 100.0%.
+     - Assign `rCoolOut` from `rManualCoolOut`, clamped between 0.0% and 100.0%.
+     - Synchronize internal PID state variables to output values to ensure bump-less transfer upon switching to Auto mode.
+   
+   - **Automatic PID Mode (`bAutoMode` = True)**:
+     - Calculate process error: Error = Setpoint (`rTempSet`) - Process Value (`rTempCurrent`).
+     - Calculate Proportional term based on error.
+     - Update Integral accumulator incorporating sampling time, applying anti-windup clamping to prevent integrator saturation.
+     - Compute Derivative term based on error change rate over cycle time.
+     - Compute total PID output demand.
+     - **Split Range Control Execution**:
+       - If total demand is positive (heating demand): set `rHeatOut` to total demand clamped within 0.0% to 100.0%, and set `rCoolOut` to 0.0%.
+       - If total demand is negative (cooling demand): set `rCoolOut` to absolute value of total demand clamped within 0.0% to 100.0%, and set `rHeatOut` to 0.0%.
+
+#### Step 6: Scan Memory Synchronization
+1. Save the current state of `bReset` into static memory for rising edge evaluation in the subsequent scan cycle.
+2. Preserve current PID state variables (error history, integral accumulator) in static memory for consistent real-time continuous control.

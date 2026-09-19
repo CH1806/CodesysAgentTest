@@ -1,0 +1,20 @@
+{
+  "retrieval": {
+    "score_threshold": 50.0,
+    "top_k": 2
+  },
+  "llm": {
+    "enabled": true,
+    "base_url": "https://tokenbaby.org/v1",
+    "api_key": "sk-4uEY5MGTlxm3mjdXfQ7aRq9pA5sS3a1HsaOONvtUtXARVzHs",
+    "model": "gemini-3-flash-preview",
+    "temperature": 0.1,
+    "top_p": 0.9,
+    "max_tokens": 4096,
+    "timeout": 120
+  },
+  "output": {
+    "include_candidates": true,
+    "include_prompts": false
+  }
+}

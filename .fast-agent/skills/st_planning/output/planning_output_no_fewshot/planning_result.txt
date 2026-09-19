@@ -1,0 +1,35 @@
+### Task Classification
+This requirement is classified as a **process control task**, as it involves scan-by-scan signal monitoring, edge detection based on state transitions, and stateful counter tracking within a real-time PLC execution cycle.
+
+---
+
+### Process Analysis
+
+#### 1. Control States and Internal Memory
+* **Reset State**: The system state where the counter is forcefully cleared to zero, overriding edge counting logic.
+* **Normal Monitoring State**: The system continuously evaluates the state of the Boolean input across consecutive PLC scan cycles.
+* **Static Memory Variable**: A retained/static Boolean variable (`prevSignal`) is required to store the state of the `Signal` input from the previous scan cycle.
+
+#### 2. State Transition Events and Conditions
+* **Reset Condition**: `Reset` signal is `TRUE`. Sets `Count` to 0 regardless of input transitions.
+* **Rising Edge Event**: Current `Signal` is `TRUE` AND static memory `prevSignal` is `FALSE`.
+* **Non-Edge / Steady State**: Current `Signal` matches `prevSignal` (both `TRUE` or both `FALSE`), or `Signal` transitions from `TRUE` to `FALSE` (falling edge). No counting action is taken.
+
+---
+
+### Algorithmic Workflow and Control Logic
+
+1. **Evaluate Reset Condition**:
+   * Inspect the `Reset` input parameter at the start of the scan cycle logic.
+   * If `Reset` is active (`TRUE`), set the output `Count` directly to 0.
+
+2. **Rising Edge Detection**:
+   * If `Reset` is inactive (`FALSE`), evaluate the input signal transition by comparing the current scan cycle's `Signal` value with the stored static variable `prevSignal`.
+   * A rising edge condition is confirmed if `Signal` is `TRUE` and `prevSignal` is `FALSE`.
+
+3. **Counter Update**:
+   * Upon detecting a valid rising edge condition, increment the `Count` output by 1.
+   * If no rising edge is detected, maintain the current value of `Count`.
+
+4. **Update Scan History Memory**:
+   * Before concluding the current scan cycle, update the static variable `prevSignal` to equal the current value of `Signal`. This guarantees proper edge comparison in the subsequent PLC scan cycle.

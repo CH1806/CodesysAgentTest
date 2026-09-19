@@ -1,0 +1,23 @@
+{
+  "name": "MOTOR_CONTROL",
+  "title": "Motor Control Function Block",
+  "description": "Create a CODESYS ST Function Block for single-speed motor control. Supports Manual and Auto modes, Start/Stop command processing, Fault monitoring (Thermal Overload / Trip input), Fault Reset, Run Feedback state verification, and Motor Output control.",
+  "type": "FUNCTION_BLOCK",
+  "input": [
+    {"name": "bEnable", "type": "BOOL", "description": "System enable signal"},
+    {"name": "bAutoMode", "type": "BOOL", "description": "Auto mode select (True: Auto, False: Manual)"},
+    {"name": "bStartMan", "type": "BOOL", "description": "Manual Start command button"},
+    {"name": "bStopMan", "type": "BOOL", "description": "Manual Stop command button"},
+    {"name": "bStartAuto", "type": "BOOL", "description": "Auto Start signal"},
+    {"name": "bStopAuto", "type": "BOOL", "description": "Auto Stop signal"},
+    {"name": "bFeedback", "type": "BOOL", "description": "Motor run feedback signal from auxiliary contact"},
+    {"name": "bOverloadTrip", "type": "BOOL", "description": "Thermal overload / hardware trip input (True = Trip / Fault present)"},
+    {"name": "bReset", "type": "BOOL", "description": "Fault reset command button"}
+  ],
+  "output": [
+    {"name": "bMotorCmd", "type": "BOOL", "description": "Motor contactor run output command"},
+    {"name": "bRunning", "type": "BOOL", "description": "Motor actual running status indicator"},
+    {"name": "bFault", "type": "BOOL", "description": "General fault active indicator"},
+    {"name": "bFeedbackFault", "type": "BOOL", "description": "Feedback failure alarm (Command ON but Feedback OFF, or command OFF but Feedback ON)"}
+  ]
+}
