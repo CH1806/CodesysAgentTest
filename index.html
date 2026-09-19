@@ -275,40 +275,55 @@
         }
     }
 
-    async function send() {
-        const text = userInput.value.trim();
-        if (!text) return;
+   async function send() {
+    const text = userInput.value.trim();
+    if (!text) return;
 
-        addMsg('user', text);
-        userInput.value = '';
-        userInput.disabled = sendBtn.disabled = true;
-        addMsg('ai', '', true);
+    addMsg('user', text);
+    userInput.value = '';
+    userInput.disabled = sendBtn.disabled = true;
+    addMsg('ai', '', true);
 
-        try {
-            const res = await fetch(`${API_BASE}/api/chat`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: text })
-            });
+    try {
+        const isCommand = text.startsWith('/');
+        const endpoint = isCommand ? '/api/command' : '/api/chat';
+        const body = isCommand
+            ? { command: text }
+            : { message: text };
 
-            const data = await res.json();
-            const temp = document.getElementById('temp-loading');
-            if (temp) temp.remove();
+        const res = await fetch(`${API_BASE}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
 
-            if (res.ok) {
-                addMsg('ai', data.response);
-            } else {
-                addMsg('ai', `❌ **请求出错**: ${data.detail}\n\n(详细堆栈请在安装目录下的 backend.log 中查看)`);
-            }
-        } catch (e) {
-            const temp = document.getElementById('temp-loading');
-            if (temp) temp.remove();
-            addMsg('ai', '❌ **连接错误**：无法连接到后端服务。请确认后端是否已启动。');
-        } finally {
-            userInput.disabled = sendBtn.disabled = false;
-            userInput.focus();
+        const data = await res.json();
+        const temp = document.getElementById('temp-loading');
+        if (temp) temp.remove();
+
+        if (res.ok) {
+            addMsg('ai', data.response);
+        } else {
+            addMsg(
+                'ai',
+                `❌ **请求出错**: ${data.detail || '未知错误'}\n\n` +
+                `(详细日志请查看 backend.log)`
+            );
         }
+    } catch (e) {
+        const temp = document.getElementById('temp-loading');
+        if (temp) temp.remove();
+
+        addMsg(
+            'ai',
+            '❌ **连接错误**：无法连接到后端服务。请确认后端是否已启动。'
+        );
+    } finally {
+        userInput.disabled = sendBtn.disabled = false;
+        userInput.focus();
     }
+}
+
 
     async function loadSettings() {
         const res = await fetch(`${API_BASE}/api/settings`);

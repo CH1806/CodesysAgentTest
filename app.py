@@ -11,7 +11,18 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from fast_agent import FastAgent
-
+from fast_agent.commands.command_catalog import (
+    format_unknown_command_action,
+    normalize_command_action,
+)
+from fast_agent.commands.command_discovery import (
+    render_command_detail_markdown,
+    render_commands_index_markdown,
+)
+from fast_agent.commands.renderers.skills_markdown import render_skills_by_directory
+from fast_agent.skills.command_support import skills_usage_lines
+from fast_agent.skills.registry import SkillRegistry
+from fast_agent.utils.slash_commands import parse_slash_command_line
 
 # 在开发阶段拿到app.py路径，打包之后拿到.exe路径
 def get_base_dir() -> Path:
@@ -33,6 +44,10 @@ BASE_DIR = get_base_dir()
 # 拿到最初的配置文件，这个是在tauri监视的路径中的
 BUNDLED_CONFIG_DIR = BASE_DIR / ".fast-agent"
 BUNDLED_CONFIG_PATH = BUNDLED_CONFIG_DIR / "fast-agent.yaml"
+# Skill 模板目录和运行时 Skill 目录
+BUNDLED_SKILLS_DIR = BUNDLED_CONFIG_DIR / "skills"
+
+
 
 # MCP配置文件和运行时会写入的文件，都写到用户目录下，不放在被tauri监视的路径中，避免反复重启。
 RUNTIME_DIR = get_runtime_dir()
@@ -41,6 +56,7 @@ RUNTIME_CONFIG_PATH = RUNTIME_CONFIG_DIR / "fast-agent.yaml"
 RUNTIME_HOME_DIR = RUNTIME_DIR / "fast-agent-home"
 WORKDIR_DIR = RUNTIME_DIR / "workdir"
 LOG_PATH = RUNTIME_DIR / "backend.log"
+RUNTIME_SKILLS_DIR = RUNTIME_CONFIG_DIR / "skills"
 
 BUNDLED_SECRETS_PATH = BUNDLED_CONFIG_DIR / "fast-agent.secrets.yaml"
 RUNTIME_SECRETS_PATH = RUNTIME_HOME_DIR / "fast-agent.secrets.yaml"
@@ -72,6 +88,30 @@ def write_yaml_file(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
+
+def ensure_skills() -> None:
+    """
+    将打包目录中的 Skill 同步到用户运行时目录。
+
+    打包后的只读资源位于：
+        <backend>/.fast-agent/skills
+
+    应用实际读取：
+        %LOCALAPPDATA%/codesys-app/.fast-agent/skills
+    """
+    RUNTIME_SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+
+    if not BUNDLED_SKILLS_DIR.exists():
+        logger.warning("打包 Skill 目录不存在: %s", BUNDLED_SKILLS_DIR)
+        return
+
+    shutil.copytree(
+        BUNDLED_SKILLS_DIR,
+        RUNTIME_SKILLS_DIR,
+        dirs_exist_ok=True,
+    )
+    logger.info("Skill 已同步到运行时目录: %s", RUNTIME_SKILLS_DIR)
+
 
 def ensure_mcp_config() -> None:
     """
@@ -155,6 +195,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
 
+class CommandRequest(BaseModel):
+    command: str
 
 class StatusResponse(BaseModel):
     backend: str
@@ -191,12 +233,14 @@ def _default_model_from_model_name(model_name: str) -> str:
     return f"generic.{model_name}"
 
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("[*] 正在初始化 FastAgent 引擎...")
 
     # 确保配置文件存在且正确
     ensure_mcp_config()
+    ensure_skills()
 
     # ---- 合并 secrets 到 config ----
     config = read_yaml_file(RUNTIME_CONFIG_PATH)
@@ -216,12 +260,19 @@ async def lifespan(app: FastAPI):
         "codesys-assistant-api",
         config_path=str(RUNTIME_CONFIG_PATH),
         home=str(RUNTIME_HOME_DIR),
+        skills_directory=str(RUNTIME_SKILLS_DIR),
         parse_cli_args=False,
     )
 
     @fast.agent(
         name="codesys_helper",
-        instruction="你是一个 CODESYS 自动化专家助手。请使用中文回答。你拥有操作本地 CODESYS 的能力。当用户询问项目信息、变量、代码生成或逻辑诊断时，请务必调用 codesys MCP 服务器中的工具。",
+        instruction=(
+                "你是一个 CODESYS 自动化专家助手。请使用中文回答。"
+                "你拥有操作本地 CODESYS 的能力。当用户询问项目信息、变量、项目树、POU、构建、编译或逻辑诊断时，请调用 codesys MCP 服务器中的工具。"
+                "当用户请求生成、规划、验证或修复 CODESYS Structured Text/ST 代码时，请优先使用 AutoPLC 相关 Skills，并通过 Skill 中定义的本地脚本完成规划、案例检索、API 推荐、ST 生成和修复。"
+                "AutoPLC 不作为 MCP server 使用；不要调用 autoplc.* MCP 工具。"
+                "CODESYS MCP 仅用于实际项目交互、POU 操作、编译和构建。"
+            ),
         servers=["codesys"],
         default=True,
     )
@@ -285,6 +336,71 @@ async def get_status():
         )
 
 
+def _local_skill_response(arguments: str) -> str:
+    """
+    处理本地 Skill 命令。
+
+    支持：
+        /skills
+        /skills list
+        /skills help
+    """
+    parts = arguments.split(maxsplit=1)
+    action = parts[0] if parts else ""
+    action_argument = parts[1] if len(parts) > 1 else ""
+
+    canonical_action = normalize_command_action(
+        "skills",
+        action or None,
+    )
+
+    if canonical_action == "help":
+        return "\n".join(skills_usage_lines())
+
+    if canonical_action == "list":
+        registry = SkillRegistry(
+            base_dir=BASE_DIR,
+            directories=[RUNTIME_SKILLS_DIR],
+        )
+        manifests = registry.load_manifests()
+
+        return render_skills_by_directory(
+            {RUNTIME_SKILLS_DIR: manifests},
+            heading="skills",
+            cwd=BASE_DIR,
+        )
+
+    if action_argument:
+        return format_unknown_command_action("skills", action)
+
+    return format_unknown_command_action("skills", action or "unknown")
+
+
+async def _handle_command(command_line: str) -> str:
+    parsed = parse_slash_command_line(command_line)
+
+    if parsed is None:
+        raise ValueError("命令必须以 / 开头")
+
+    command_name, arguments = parsed
+    command_name = command_name.strip().lower()
+
+    if not command_name:
+        return render_commands_index_markdown()
+
+    if command_name == "commands":
+        return _commands_response(arguments)
+
+    if command_name == "skills":
+        return _local_skill_response(arguments)
+
+    return (
+        "# command\n\n"
+        f"Unknown command: `/{command_name}`\n\n"
+        "Use `/commands` to see all available commands."
+    )
+
+
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     if not hasattr(app.state, "agents") or app.state.agents is None:
@@ -296,6 +412,24 @@ async def chat(req: ChatRequest):
     except Exception as e:
         logger.error("聊天请求出错: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+@app.post("/api/command", response_model=ChatResponse)
+async def command(req: CommandRequest):
+    if not hasattr(app.state, "agents") or app.state.agents is None:
+        raise HTTPException(
+            status_code=503,
+            detail="系统正在启动中，请稍候...",
+        )
+
+    try:
+        response = await _handle_command(req.command)
+        return ChatResponse(response=response)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("命令请求出错: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 
 @app.get("/api/settings", response_model=SettingsResponse)
 async def get_settings():
