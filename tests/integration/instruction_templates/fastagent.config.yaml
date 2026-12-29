@@ -1,7 +1,0 @@
-default_model: passthrough
-
-logger:
-  level: "error"
-  progress_display: false
-  show_chat: false
-  show_tools: false
