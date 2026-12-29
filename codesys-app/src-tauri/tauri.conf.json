@@ -36,7 +36,8 @@
     "resources": {
       "binaries/_internal": "_internal",
       "binaries/.fast-agent": ".fast-agent",
-      "binaries/mcptoolkit-for-codesys": "mcptoolkit-for-codesys"
+      "binaries/mcptoolkit-for-codesys": "mcptoolkit-for-codesys",
+       "binaries/autoplc-mcp": "autoplc-mcp"
     }
   }
 }

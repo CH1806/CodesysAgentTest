@@ -435,7 +435,7 @@ def _default_connect_timeout_seconds(
 ) -> float:
     # OAuth-backed URL servers often need additional non-callback time for
     # metadata discovery and token exchange after the browser callback.
-    return 30.0 if (mode == "url" and trigger_oauth is not False) else 10.0
+    return 30.0 if (mode == "url" and trigger_oauth is not False) else 60.0
 
 
 def _connect_server_config(

@@ -69,7 +69,7 @@ compaction:
 #   enabled: true
 
 anthropic:
-  reasoning: null # Optional: auto/low/medium/high/max, an integer token budget, or off
+  reasoning:      # Optional: auto/low/medium/high/max, an integer token budget, or off
 #  cache_mode: "auto" # Options: off, prompt, auto (default: auto)
 #  cache_ttl: "5m" # Options: 5m, 1h (default: 5m)
 #  cache_diagnostics: false # First-party Anthropic cache-miss diagnosis (debug only)
@@ -196,6 +196,9 @@ mcp:
 # Skills configuration
 skills:
   marketplace_urls:
-    - "https://github.com/fast-agent-ai/skills"
-    - "https://github.com/huggingface/skills"
-    - "https://github.com/anthropics/skills"
+  - "https://github.com/fast-agent-ai/skills"
+  - "https://github.com/huggingface/skills"
+  - "https://github.com/anthropics/skills"
+model_references:
+  system:
+    last_used: codexresponses.gpt-5.6-sol?reasoning=high

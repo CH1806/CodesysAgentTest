@@ -4,8 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CODESYS AI Assistant</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="stylesheet" href="./assets/chat/tailwind.css">
+    <script src="./assets/chat/marked.umd.js"></script>
+    <script src="./assets/chat/purify.min.js"></script>
     <style>
         :root {
             --bg-color: #0f0f0f;
@@ -38,21 +39,70 @@
             color: white;
         }
 
-        .markdown-body pre {
-            background-color: #0d0d0d;
-            padding: 1rem;
-            border-radius: 6px;
-            overflow-x: auto;
-            border: 1px solid #222;
-            margin: 0.5rem 0;
+        /* 聊天气泡的宽度由内容和窗口共同决定。仅代码/宽表允许水平滚动。 */
+        #chat-box { min-width: 0; min-height: 0; }
+        .message-user, .message-ai { min-width: 0; overflow-wrap: anywhere; }
+        .message-ai { max-width: 95%; padding: 16px 20px; }
+        .plain-message { white-space: pre-wrap; tab-size: 4; line-height: 1.75; }
+        .markdown-body { font-size: 15px; line-height: 1.8; color: #e6e8ec; }
+        .markdown-body:has(.table-wrap, .code-wrap) { width: 100%; }
+        .markdown-body > :first-child { margin-top: 0; }
+        .markdown-body > :last-child { margin-bottom: 0; }
+        .markdown-body p { margin: .65em 0; }
+        .markdown-body :is(h1,h2,h3,h4,h5,h6) {
+            margin: 1.25em 0 .5em; color: #f8fafc; font-weight: 650; line-height: 1.45;
         }
-
-        .markdown-body code {
-            font-family: monospace;
-            background-color: #333;
-            padding: 2px 4px;
-            border-radius: 4px;
-            font-size: 0.9em;
+        .markdown-body h1 { font-size: 1.3em; }
+        .markdown-body h2 { font-size: 1.16em; }
+        .markdown-body h3 { font-size: 1.06em; }
+        .markdown-body strong { font-weight: 700; color: #f8fafc; }
+        .markdown-body ul, .markdown-body ol { padding-left: 1.55em; margin: .6em 0; }
+        .markdown-body ul { list-style: disc; }
+        .markdown-body ol { list-style: decimal; }
+        .markdown-body li { margin: .3em 0; }
+        .markdown-body li::marker { color: #93c5fd; }
+        .markdown-body hr { margin: 1.1em 0; border-color: #444; }
+        .markdown-body blockquote {
+            margin: .9em 0; border-left: 3px solid #d2a851; padding: .45em 1em;
+            background: #332e23; color: #f2dfb5; border-radius: 0 6px 6px 0;
+        }
+        .markdown-body blockquote > p { margin: 0; }
+        .markdown-body .table-wrap, .markdown-body .code-wrap {
+            margin: 1em 0; border: 1px solid #41454c; border-radius: 9px;
+            max-width: 100%; overflow: hidden;
+        }
+        .markdown-body .table-wrap { overflow-x: auto; }
+        .markdown-body table { width: 100%; border-collapse: collapse; font-size: .94em; }
+        .markdown-body th, .markdown-body td {
+            text-align: left; vertical-align: top; padding: .55em .85em;
+            min-width: 5.5em; border-bottom: 1px solid #3b3e45;
+        }
+        .markdown-body th { color: #c4dbfa; background: #2d3440; font-weight: 600; }
+        .markdown-body tr:last-child td { border-bottom: 0; }
+        .markdown-body tbody tr:nth-child(even) { background: #292b2e; }
+        .markdown-body code { font-family: Consolas, 'Cascadia Mono', 'Microsoft YaHei UI', monospace; }
+        .markdown-body :not(pre) > code {
+            font-size: .93em; background: #303949; color: #c1dcfe; padding: .12em .32em; border-radius: 4px;
+        }
+        .markdown-body .code-bar {
+            display: flex; justify-content: space-between; align-items: center; padding: 7px 14px;
+            font-size: 12px; color: #a7cafb; background: #262e39; font-weight: 600;
+        }
+        .markdown-body .copy-code { padding: 2px 9px; color: #e3eafa; border: 1px solid #526175; border-radius: 5px; }
+        .markdown-body .copy-code:hover { background: #33445b; }
+        .markdown-body pre {
+            margin: 0; padding: 14px 16px; max-width: 100%; background: #12161c; color: #e3edf9;
+            overflow-x: auto; font-size: 14px; line-height: 1.7;
+        }
+        .markdown-body pre, .markdown-body pre code {
+            white-space: pre; tab-size: 4; overflow-wrap: normal; word-break: normal;
+        }
+        .markdown-body pre code { display: block; min-width: max-content; background: none; padding: 0; font-size: inherit; }
+        @media (max-width: 720px) {
+            #chat-box { padding: 12px; }
+            .message-ai { max-width: 100%; padding: 12px; }
+            .chat-container > header { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+            .chat-container > footer { padding: 12px; }
         }
 
         ::-webkit-scrollbar {
@@ -125,6 +175,9 @@
             </div>
 
             <div class="flex items-center gap-2">
+                <button id="refresh-config-btn" class="px-3 py-1 rounded-full bg-black/40 border border-[#333] text-[10px] text-gray-400 font-bold uppercase hover:text-white hover:border-blue-500/50 transition-all">
+                    刷新配置
+                </button>
                 <button id="settings-btn"
                         class="px-3 py-1 rounded-full bg-black/40 border border-[#333] text-[10px] text-gray-400 font-bold uppercase hover:text-white hover:border-blue-500/50 transition-all">
                     Settings
@@ -143,9 +196,9 @@
         </main>
 
         <footer class="p-6 border-t border-[#333]">
-            <div class="flex gap-2 bg-[#252525] border border-[#444] rounded-xl p-1.5 focus-within:border-blue-500/50 transition-all">
-                <input type="text" id="user-input" placeholder="Ask anything..."
-                       class="flex-1 bg-transparent border-none outline-none px-3 text-sm text-white">
+            <div class="flex items-end gap-2 bg-[#252525] border border-[#444] rounded-xl p-1.5 focus-within:border-blue-500/50 transition-all">
+                <textarea id="user-input" placeholder="Ask anything..." rows="1"
+                          class="flex-1 min-h-[38px] max-h-40 resize-none overflow-y-hidden bg-transparent border-none outline-none px-3 py-2 text-sm leading-5 text-white"></textarea>
                 <button id="send-btn"
                         class="bg-white text-black text-xs font-bold px-5 py-2 rounded-lg hover:bg-gray-200 transition-all">
                     SEND
@@ -159,7 +212,7 @@
         <div class="w-full max-w-lg rounded-2xl bg-[#1a1a1a] border border-[#333] shadow-2xl">
             <div class="flex items-center justify-between px-6 py-4 border-b border-[#333]">
                 <h2 class="text-base font-semibold text-white">Settings</h2>
-                <button id="close-settings-btn" class="text-gray-400 hover:text-white text-2xl leading-none">×</button>
+                <button id="close-settings-btn" class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
             </div>
 
             <div class="px-6 py-5 space-y-4">
@@ -205,7 +258,7 @@
     </div>
 
 <script>
-    // 请注意这里是8000，不是8080！
+    // 注意这里是 8000，不是 8080
     const API_BASE = 'http://127.0.0.1:8000';
 
     const chatBox = document.getElementById('chat-box');
@@ -213,6 +266,8 @@
     const sendBtn = document.getElementById('send-btn');
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
+
+    const refreshConfigBtn = document.getElementById('refresh-config-btn');
 
     const settingsBtn = document.getElementById('settings-btn');
     const settingsModal = document.getElementById('settings-modal');
@@ -223,7 +278,88 @@
     const baseUrlInput = document.getElementById('base-url-input');
     const modelNameInput = document.getElementById('model-name-input');
 
-    const markedAvailable = typeof window.marked !== 'undefined';
+    const tauriInvoke = window.__TAURI__?.core?.invoke;
+    let statusTimer = null;
+
+    // 只处理显示，不根据分号、关键字或字符串中的反斜杠猜测换行。
+    function showPlain(bubble, text) {
+        bubble.classList.add('plain-message');
+        bubble.textContent = text;
+    }
+
+    function attachCodeBar(pre) {
+        const code = pre.querySelector('code') || pre;
+        const language = code.className.match(/(?:^|\s)language-([\w+#.-]+)/i)?.[1] || '';
+        const container = document.createElement('div');
+        container.className = 'code-wrap';
+        const bar = document.createElement('div');
+        bar.className = 'code-bar';
+        const label = document.createElement('span');
+        label.textContent = /^(iecst|st|structuredtext)$/i.test(language)
+            ? 'CODESYS · ST' : (language || '代码');
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'copy-code';
+        copy.textContent = '复制代码';
+        copy.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(code.textContent);
+                copy.textContent = '已复制';
+            } catch {
+                const range = document.createRange();
+                range.selectNodeContents(code);
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                copy.textContent = '已选中，请按 Ctrl+C';
+            }
+            setTimeout(() => { copy.textContent = '复制代码'; }, 2200);
+        });
+        bar.append(label, copy);
+        pre.replaceWith(container);
+        container.append(bar, pre);
+    }
+
+    function showReply(bubble, text) {
+        if (typeof window.marked?.parse !== 'function' || typeof window.DOMPurify?.sanitize !== 'function'
+            || !window.DOMPurify.isSupported) {
+            console.warn('Markdown 资源不可用，改为保留原始换行的纯文本。');
+            showPlain(bubble, text);
+            return;
+        }
+        try {
+            const html = window.marked.parse(text, { gfm: true, breaks: true, async: false });
+            // 仅显示静态排版，禁止模型回复加载远程图片、执行脚本或创建交互表单。
+            const fragment = window.DOMPurify.sanitize(html, {
+                RETURN_DOM_FRAGMENT: true,
+                ALLOWED_TAGS: ['p','br','hr','strong','b','em','i','del','s','pre','code',
+                    'blockquote','h1','h2','h3','h4','h5','h6','ul','ol','li',
+                    'table','thead','tbody','tr','th','td','tfoot'],
+                ALLOWED_ATTR: ['start','class'], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false
+            });
+            fragment.querySelectorAll('[class]').forEach(node => {
+                if (!node.matches('pre > code') || !/^language-[\w+#.-]+$/i.test(node.className)) {
+                    node.removeAttribute('class');
+                }
+            });
+            if (text.trim() && !fragment.textContent.trim()) {
+                showPlain(bubble, text);
+                return;
+            }
+            fragment.querySelectorAll('table').forEach(table => {
+                const wrap = document.createElement('div');
+                wrap.className = 'table-wrap';
+                table.replaceWith(wrap);
+                wrap.appendChild(table);
+            });
+            fragment.querySelectorAll('pre').forEach(attachCodeBar);
+            bubble.classList.add('markdown-body');
+            bubble.replaceChildren(fragment);
+        } catch (error) {
+            console.warn('回复排版失败，已切换为原文。', error);
+            showPlain(bubble, text);
+        }
+    }
 
     function addMsg(type, text, isLoading = false) {
         const welcome = document.getElementById('welcome-msg');
@@ -233,17 +369,17 @@
         div.className = `fade-in flex ${type === 'user' ? 'justify-end' : 'justify-start'} mb-4`;
 
         const bubble = document.createElement('div');
-        bubble.className = `max-w-[80%] px-4 py-2 rounded-2xl ${type === 'user' ? 'message-user' : 'message-ai'}`;
+        bubble.className = type === 'user'
+            ? 'max-w-[80%] px-4 py-2 rounded-2xl message-user'
+            : 'rounded-2xl message-ai';
 
         if (isLoading) {
             bubble.innerHTML = `<div class="typing"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>`;
             bubble.id = 'temp-loading';
+        } else if (type === 'user') {
+            showPlain(bubble, text);
         } else {
-            if (markedAvailable) {
-                bubble.innerHTML = marked.parse(text);
-            } else {
-                bubble.textContent = text;
-            }
+            showReply(bubble, text);
         }
 
         div.appendChild(bubble);
@@ -275,12 +411,45 @@
         }
     }
 
+    function restartStatusTimer() {
+        if (statusTimer) {
+            clearInterval(statusTimer);
+        }
+
+        statusTimer = setInterval(checkStatus, 2000);
+    }
+
+    async function refreshConfig() {
+        if (!tauriInvoke) {
+            addMsg('ai', 'Backend restart is only available in the packaged app.');
+            return;
+        }
+
+        refreshConfigBtn.disabled = true;
+        refreshConfigBtn.textContent = 'Restarting';
+        statusDot.className = 'w-2 h-2 rounded-full bg-yellow-500';
+        statusText.textContent = 'Restarting';
+
+        try {
+            await tauriInvoke('restart_backend');
+            addMsg('ai', 'Configuration refreshed and backend restarted.');
+            restartStatusTimer();
+            checkStatus();
+        } catch (e) {
+            addMsg('ai', `Configuration refresh failed: ${e}`);
+        } finally {
+            refreshConfigBtn.disabled = false;
+            refreshConfigBtn.textContent = '刷新配置';
+        }
+    }
+
     async function send() {
         const text = userInput.value.trim();
         if (!text) return;
 
         addMsg('user', text);
         userInput.value = '';
+        resizeUserInput();
         userInput.disabled = sendBtn.disabled = true;
         addMsg('ai', '', true);
 
@@ -306,6 +475,7 @@
             addMsg('ai', '❌ **连接错误**：无法连接到后端服务。请确认后端是否已启动。');
         } finally {
             userInput.disabled = sendBtn.disabled = false;
+            resizeUserInput();
             userInput.focus();
         }
     }
@@ -360,12 +530,26 @@
         }
     }
 
+    function resizeUserInput() {
+        userInput.style.height = 'auto';
+        const maxHeight = 160;
+        const nextHeight = Math.min(userInput.scrollHeight, maxHeight);
+        userInput.style.height = `${nextHeight}px`;
+        userInput.style.overflowY = userInput.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    }
+
     sendBtn.onclick = send;
-    userInput.onkeypress = (e) => {
-        if (e.key === 'Enter') send();
-    };
+    userInput.addEventListener('input', resizeUserInput);
+    userInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            send();
+        }
+    });
+    resizeUserInput();
 
     settingsBtn.onclick = openSettings;
+    refreshConfigBtn.onclick = refreshConfig;
     closeSettingsBtn.onclick = closeSettings;
     cancelSettingsBtn.onclick = closeSettings;
     saveSettingsBtn.onclick = saveSettings;
@@ -381,7 +565,7 @@
     });
 
     checkStatus();
-    const statusTimer = setInterval(checkStatus, 2000);
+    restartStatusTimer();
 </script>
 </body>
 </html>

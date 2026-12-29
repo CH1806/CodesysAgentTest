@@ -41,12 +41,11 @@ const requiredPaths = [
   path.join(binariesDir, ".fast-agent", "fast-agent.yaml"),
   path.join(binariesDir, ".fast-agent", "fast-agent.secrets.yaml"),
   path.join(binariesDir, ".fast-agent", "skills"),
-  path.join(binariesDir, ".fast-agent", "skills", "codesys-helper"),
   path.join(
     binariesDir,
     ".fast-agent",
     "skills",
-    "codesys-helper",
+    "autoplc-st-code-verified",
     "SKILL.md"
   ),
   path.join(binariesDir, "mcptoolkit-for-codesys"),
@@ -55,7 +54,39 @@ const requiredPaths = [
     "mcptoolkit-for-codesys",
     "mcptoolkit-for-codesys.exe"
   ),
-  path.join(binariesDir, "mcptoolkit-for-codesys", "_internal")
+  path.join(binariesDir, "mcptoolkit-for-codesys", "_internal"),
+  path.join(binariesDir, "autoplc-mcp"),
+  path.join(binariesDir, "autoplc-mcp", "autoplc-mcp.exe"),
+  path.join(binariesDir, "autoplc-mcp", "_internal"),
+  path.join(binariesDir, "autoplc-mcp", "_internal", "autoplc_mcp", "data"),
+  path.join(
+    binariesDir,
+    "autoplc-mcp",
+    "_internal",
+    "autoplc_mcp",
+    "data",
+    "cases",
+    "index",
+    "documents.json"
+  ),
+  path.join(
+    binariesDir,
+    "autoplc-mcp",
+    "_internal",
+    "autoplc_mcp",
+    "data",
+    "api",
+    "st_brief_keywords.jsonl"
+  ),
+  path.join(
+  binariesDir,
+  "autoplc-mcp",
+  "_internal",
+  "autoplc_mcp",
+  "models",
+  "bge-small-en-v1.5",
+  "model.safetensors"
+),
 ];
 
 
@@ -79,3 +110,4 @@ console.log(`- ${path.relative(appDir, path.join(binariesDir, "codesys-assistant
 console.log(`- ${path.relative(appDir, path.join(binariesDir, "_internal"))}`);
 console.log(`- ${path.relative(appDir, path.join(binariesDir, ".fast-agent"))}`);
 console.log(`- ${path.relative(appDir, path.join(binariesDir, "mcptoolkit-for-codesys"))}`);
+console.log(`- ${path.relative(appDir, path.join(binariesDir, "autoplc-mcp"))}`);

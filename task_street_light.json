@@ -1,0 +1,22 @@
+{
+  "name": "STREET_LIGHT_CONTROL",
+  "title": "Street Light Control System",
+  "description": "Create a CODESYS ST function block for street light control (路灯控制). The system controls street lights based on ambient light sensor (lux level threshold), time schedule / late night energy saving mode, manual/automatic mode switch, manual override, fault alarm detection (sensor fault, bulb fault), and turn-on/turn-off delay to prevent flickering due to temporary light changes.",
+  "type": "FUNCTION_BLOCK",
+  "input": [
+    {"name": "bManualMode", "type": "BOOL", "description": "Manual / Auto mode switch (TRUE: Manual, FALSE: Auto)"},
+    {"name": "bManualOn", "type": "BOOL", "description": "Manual Light ON command"},
+    {"name": "rLightLux", "type": "REAL", "description": "Ambient light level sensor input in Lux (0..1000 Lux)"},
+    {"name": "rLuxOnThreshold", "type": "REAL", "description": "Threshold Lux level to turn ON lights (e.g. 50.0)"},
+    {"name": "rLuxOffThreshold", "type": "REAL", "description": "Threshold Lux level to turn OFF lights (e.g. 100.0)"},
+    {"name": "tDelayOn", "type": "TIME", "description": "Turn ON delay time to prevent flickering (e.g. T#5s)"},
+    {"name": "tDelayOff", "type": "TIME", "description": "Turn OFF delay time to prevent flickering (e.g. T#5s)"},
+    {"name": "bLateNightActive", "type": "BOOL", "description": "Late night energy saving mode active (TRUE: Eco mode active)"},
+    {"name": "bReset", "type": "BOOL", "description": "System alarm reset button"}
+  ],
+  "output": [
+    {"name": "bLightOutputMain", "type": "BOOL", "description": "Main Street Light Output (100% / Main relay)"},
+    {"name": "bLightOutputEco", "type": "BOOL", "description": "Eco / Energy Saving Light Output (50% / Eco relay)"},
+    {"name": "bSensorFaultAlarm", "type": "BOOL", "description": "Sensor Fault Alarm flag"}
+  ]
+}

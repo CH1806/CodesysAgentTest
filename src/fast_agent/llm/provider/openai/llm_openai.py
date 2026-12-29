@@ -54,6 +54,7 @@ from fast_agent.llm.provider.openai.schema_sanitizer import (
     should_strip_tool_schema_defaults,
 )
 from fast_agent.llm.provider.openai.structured_output import OpenAIStructuredOutputMixin
+from fast_agent.llm.provider.openai.tool_names import OpenAIToolNames
 from fast_agent.llm.provider.openai.tool_notifications import OpenAIToolNotificationMixin
 from fast_agent.llm.provider.reasoning_config import reasoning_setting_from_config
 from fast_agent.llm.provider.streaming_timeouts import (
@@ -178,6 +179,7 @@ class _OpenAICompletionRequest:
     model_name: str
     messages: list[ChatCompletionMessageParam]
     arguments: dict[str, Any]
+    tool_names: OpenAIToolNames | None = None
 
 
 @dataclass(slots=True)
@@ -1183,7 +1185,15 @@ class OpenAILLM(
         params = self.get_request_params(request_params=request_params)
         model_name = params.model or self.default_request_params.model or DEFAULT_OPENAI_MODEL
         messages = self._openai_completion_messages(message, params)
+        tool_names = OpenAIToolNames(
+            [tool.name for tool in tools or []] + OpenAIToolNames.history_names(messages)
+        )
+        messages = tool_names.translate_history(messages)
         available_tools = self._openai_completion_tools(tools, model_name)
+        for tool in available_tools or []:
+            if tool["type"] == "function":
+                name = tool["function"]["name"]
+                tool["function"]["name"] = tool_names.to_wire[name]
         arguments = self._prepare_api_request(messages, available_tools, params)
         if not self._reasoning and params.stop_sequences:
             arguments["stop"] = params.stop_sequences
@@ -1192,6 +1202,7 @@ class OpenAILLM(
             model_name=model_name,
             messages=messages,
             arguments=arguments,
+            tool_names=tool_names,
         )
 
     def _openai_completion_messages(
@@ -1490,7 +1501,13 @@ class OpenAILLM(
             request.messages, message, request.model_name
         )
         stop_result = await self._openai_stop_result(choice, message)
-        self.history.set(request.messages)
+        if request.tool_names is not None:
+            for call in (stop_result.requested_tool_calls or {}).values():
+                name = call.params.name
+                call.params.name = request.tool_names.to_original.get(name, name)
+            self.history.set(request.tool_names.translate_history(request.messages, restore=True))
+        else:
+            self.history.set(request.messages)
         self._log_chat_finished(model=request.model_name)
         reasoning_blocks = self._openai_reasoning_blocks(completion.streamed_reasoning)
         return PromptMessageExtended(

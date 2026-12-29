@@ -1,34 +1,40 @@
-import os
-import sys
 import logging
+import os
+import re
 import shutil
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, TextIO
 
 import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
 from fast_agent import FastAgent
 from fast_agent.commands.command_catalog import (
     format_unknown_command_action,
     normalize_command_action,
 )
 from fast_agent.commands.command_discovery import (
+    parse_commands_discovery_arguments,
     render_command_detail_markdown,
     render_commands_index_markdown,
+    render_commands_json,
 )
 from fast_agent.commands.renderers.skills_markdown import render_skills_by_directory
 from fast_agent.skills.command_support import skills_usage_lines
 from fast_agent.skills.registry import SkillRegistry
 from fast_agent.utils.slash_commands import parse_slash_command_line
 
-# 在开发阶段拿到app.py路径，打包之后拿到.exe路径
+
+# 在开发阶段拿到app.py路径，打包之后拿到binaries路径
 def get_base_dir() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
+
 
 # 拿到系统用户目录，然后拼接上codesys-app，作为运行时目录
 # 这里可以写入，同时不会被tauri监视。
@@ -48,7 +54,6 @@ BUNDLED_CONFIG_PATH = BUNDLED_CONFIG_DIR / "fast-agent.yaml"
 BUNDLED_SKILLS_DIR = BUNDLED_CONFIG_DIR / "skills"
 
 
-
 # MCP配置文件和运行时会写入的文件，都写到用户目录下，不放在被tauri监视的路径中，避免反复重启。
 RUNTIME_DIR = get_runtime_dir()
 RUNTIME_CONFIG_DIR = RUNTIME_DIR / ".fast-agent"
@@ -56,7 +61,15 @@ RUNTIME_CONFIG_PATH = RUNTIME_CONFIG_DIR / "fast-agent.yaml"
 RUNTIME_HOME_DIR = RUNTIME_DIR / "fast-agent-home"
 WORKDIR_DIR = RUNTIME_DIR / "workdir"
 LOG_PATH = RUNTIME_DIR / "backend.log"
+LOG_FILE = open(LOG_PATH, "a", encoding="utf-8", errors="replace", buffering=1)
 RUNTIME_SKILLS_DIR = RUNTIME_CONFIG_DIR / "skills"
+
+ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))"
+)
+TERMINAL_LINE_RESET_RE = re.compile(r"\r|\x1b\[(?:[0-?]*[ -/]*)?(?:G|K)")
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+LOG_LINE_START_RE = re.compile(r"^(?:\d{4}-\d{2}-\d{2} |INFO:|ERROR:|WARNING:|\u258e[\u25b6\u25c0])")
 
 BUNDLED_SECRETS_PATH = BUNDLED_CONFIG_DIR / "fast-agent.secrets.yaml"
 RUNTIME_SECRETS_PATH = RUNTIME_HOME_DIR / "fast-agent.secrets.yaml"
@@ -67,12 +80,105 @@ RUNTIME_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 RUNTIME_HOME_DIR.mkdir(parents=True, exist_ok=True)
 WORKDIR_DIR.mkdir(parents=True, exist_ok=True)
 
-# 日志写到运行时目录
+
+class TeeStream:
+    def __init__(self, console_stream: TextIO, log_file: TextIO) -> None:
+        self.console_stream = console_stream
+        self.log_file = log_file
+        self.log_line_buffer = ""
+
+    def write(self, data: str) -> int:
+        # 🟢 保护控制台写入，防止 console_stream 为 None 或报错导致文件写不进去
+        if self.console_stream is not None:
+            try:
+                self.console_stream.write(data)
+                self.console_stream.flush()
+            except Exception:
+                pass  # 控制台写不了就算了，不要中断程序
+        
+        # 🟢 无论控制台是否报错，必须往下执行，把日志写进文件
+        self.write_log(data)
+        self.log_file.flush()
+        return len(data)  # 返回字符长度
+
+    def flush(self) -> None:
+        if self.console_stream is not None:
+            try:
+                self.console_stream.flush()
+            except Exception:
+                pass
+                
+        self.flush_log_line()
+        self.log_file.flush()
+
+    def isatty(self) -> bool:
+        if self.console_stream is not None:
+            try:
+                return self.console_stream.isatty()
+            except Exception:
+                pass
+        return False
+
+    def write_log(self, data: str) -> None:
+        for part in split_terminal_output(normalize_terminal_line_resets(data)):
+            if part == "\n":
+                self.flush_log_line(newline=True)
+            elif part == "\r":
+                if self.log_line_buffer.strip():
+                    self.flush_log_line(newline=True)
+            else:
+                cleaned = clean_terminal_output(part)
+                if not cleaned:
+                    continue
+                if self.log_line_buffer and LOG_LINE_START_RE.match(cleaned.lstrip()):
+                    self.flush_log_line(newline=True)
+                self.log_line_buffer += cleaned
+
+    def flush_log_line(self, newline: bool = False) -> None:
+        line = self.log_line_buffer.rstrip()
+        if line:
+            self.log_file.write(line)
+            if newline:
+                self.log_file.write("\n")
+        self.log_line_buffer = ""
+
+def split_terminal_output(data: str) -> list[str]:
+    parts: list[str] = []
+    current = ""
+    for char in data:
+        if char in {"\r", "\n"}:
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(char)
+        else:
+            current += char
+    if current:
+        parts.append(current)
+    return parts
+
+
+def normalize_terminal_line_resets(data: str) -> str:
+    return TERMINAL_LINE_RESET_RE.sub("\r", data)
+
+
+def clean_terminal_output(data: str) -> str:
+    cleaned = ANSI_ESCAPE_RE.sub("", data)
+    return CONTROL_CHARS_RE.sub("", cleaned)
+
+
+def redirect_terminal_output_to_log() -> None:
+    sys.stdout = TeeStream(sys.__stdout__, LOG_FILE)  # type: ignore[assignment]
+    sys.stderr = TeeStream(sys.__stderr__, LOG_FILE)  # type: ignore[assignment]
+
+
+redirect_terminal_output_to_log()
+
 logging.basicConfig(
-    filename=str(LOG_PATH),
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    encoding="utf-8",
+    stream=sys.stdout,
+    force=True,
 )
 logger = logging.getLogger("codesys-backend")
 
@@ -88,6 +194,7 @@ def write_yaml_file(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
+
 
 def ensure_skills() -> None:
     """
@@ -113,6 +220,13 @@ def ensure_skills() -> None:
     logger.info("Skill 已同步到运行时目录: %s", RUNTIME_SKILLS_DIR)
 
 
+"""
+检查用户目录下fast-agent.yaml和fast-agent-home中的fast-agent.secrets.yaml是否存在
+若不存在则创建   fast-agent.yaml从打包目录复制,fast-agent.secrets.yaml创建空文件
+
+检查fast-agent.yaml中的codesys、autoplc的配置是否与当前环境一致,若不一致则更新
+
+"""
 def ensure_mcp_config() -> None:
     """
     确保配置文件存在且 MCP 路径正确。
@@ -129,12 +243,9 @@ def ensure_mcp_config() -> None:
             return
 
     if not RUNTIME_SECRETS_PATH.exists():
-        if BUNDLED_SECRETS_PATH.exists():
-            shutil.copy2(BUNDLED_SECRETS_PATH, RUNTIME_SECRETS_PATH)
-            logger.info(f"已从模板初始化运行时 secrets: {RUNTIME_SECRETS_PATH}")
-        else:
-            RUNTIME_SECRETS_PATH.parent.mkdir(parents=True, exist_ok=True)
-            RUNTIME_SECRETS_PATH.write_text("", encoding="utf-8")
+        RUNTIME_SECRETS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        write_yaml_file(RUNTIME_SECRETS_PATH, {"generic": {}})
+        logger.info("已初始化空运行时 secrets: %s", RUNTIME_SECRETS_PATH)
 
 
     # ---- 第2步：读取运行时配置 ----
@@ -142,9 +253,17 @@ def ensure_mcp_config() -> None:
         config = yaml.safe_load(f) or {}
 
     # 确保嵌套结构存在
-    config.setdefault("mcp", {})
+    # dict.setdefault 方法可以确保字典中存在一个键，如果不存在则创建一个空键。
+    config.setdefault("mcp", {}) 
     config["mcp"].setdefault("servers", {})
     config["mcp"]["servers"].setdefault("codesys", {})
+    autoplc = config["mcp"]["servers"].setdefault("autoplc", {})
+    if getattr(sys, "frozen", False):
+        autoplc_command = str(BASE_DIR / "autoplc-mcp" / "autoplc-mcp.exe")
+        autoplc_args = []
+    else:
+        autoplc_command = str(BASE_DIR/"dist"/"autoplc-mcp"/"autoplc-mcp.exe")
+        autoplc_args = []
 
     # 构造期望的路径
     mcp_exe_path = BASE_DIR / "mcptoolkit-for-codesys" / "mcptoolkit-for-codesys.exe"
@@ -164,6 +283,20 @@ def ensure_mcp_config() -> None:
     if current_workdir != expected_workdir:
         need_update = True
         logger.info("workdir 需要更新: %s -> %s", current_workdir, expected_workdir)
+    autoplc_env = autoplc.get("env", {}) if isinstance(autoplc.get("env"), dict) else {}
+    if getattr(sys, "frozen", False):
+        expected_autoplc_config_path = str(RUNTIME_CONFIG_PATH)
+        expected_autoplc_secrets_path = str(RUNTIME_SECRETS_PATH)
+    else:
+        expected_autoplc_config_path = str(BUNDLED_CONFIG_PATH)
+        expected_autoplc_secrets_path = str(BUNDLED_SECRETS_PATH)
+    if (
+        autoplc.get("command") != autoplc_command
+        or autoplc.get("args") != autoplc_args
+        or autoplc_env.get("AUTOPLC_CONFIG_PATH") != expected_autoplc_config_path
+        or autoplc_env.get("AUTOPLC_SECRETS_PATH") != expected_autoplc_secrets_path
+    ):
+        need_update = True
 
     # ---- 第3步：仅当需要时才写入 ----
     if not need_update:
@@ -175,6 +308,14 @@ def ensure_mcp_config() -> None:
     if "env" not in config["mcp"]["servers"]["codesys"]:
         config["mcp"]["servers"]["codesys"]["env"] = {}
     config["mcp"]["servers"]["codesys"]["env"]["MCPTOOLKIT_WORKDIR"] = expected_workdir
+    autoplc["command"] = autoplc_command
+    autoplc["args"] = autoplc_args
+    autoplc["env"] = {
+        **autoplc_env,
+        "AUTOPLC_CONFIG_PATH": expected_autoplc_config_path,
+        "AUTOPLC_SECRETS_PATH": expected_autoplc_secrets_path,
+    }
+    autoplc.pop("cwd", None)
 
     # 删除可能残留的 cwd
     if "cwd" in config["mcp"]["servers"]["codesys"]:
@@ -195,8 +336,10 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
 
+
 class CommandRequest(BaseModel):
     command: str
+
 
 class StatusResponse(BaseModel):
     backend: str
@@ -216,13 +359,33 @@ class SettingsUpdateRequest(BaseModel):
     base_url: str
     model_name: str
 
+class ConfigStatusResponse(BaseModel):
+    configured: bool
+
+
+def is_llm_configured() -> bool:
+    config = read_yaml_file(RUNTIME_CONFIG_PATH)
+    secrets = read_yaml_file(RUNTIME_SECRETS_PATH)
+
+    generic_config = config.get("generic", {})
+    generic_secrets = secrets.get("generic", {})
+
+    if not isinstance(generic_config, dict) or not isinstance(generic_secrets, dict):
+        return False
+
+    default_model = str(config.get("default_model", "")).strip()
+    base_url = str(generic_config.get("base_url", "")).strip()
+    api_key = str(generic_secrets.get("api_key", "")).strip()
+
+    return bool(default_model and base_url and api_key)
+
 
 def _model_name_from_default_model(default_model: str | None) -> str:
     if not default_model:
         return ""
     prefix = "generic."
     if default_model.startswith(prefix):
-        return default_model[len(prefix):]
+        return default_model[len(prefix) :]
     return default_model
 
 
@@ -233,6 +396,28 @@ def _default_model_from_model_name(model_name: str) -> str:
     return f"generic.{model_name}"
 
 
+def _commands_response(arguments: str) -> str:
+    request = parse_commands_discovery_arguments(arguments)
+
+    if request.as_json:
+        return render_commands_json(
+            command_name=request.command_name,
+            action_name=request.action_name,
+        )
+
+    if request.command_name is None:
+        return render_commands_index_markdown()
+
+    detail = render_command_detail_markdown(request.command_name, request.action_name)
+    if detail is not None:
+        return detail
+
+    return (
+        "# commands\n\n"
+        f"Unknown command: `/{request.command_name}`\n\n"
+        "Use `/commands` to see all available commands."
+    )
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -241,6 +426,13 @@ async def lifespan(app: FastAPI):
     # 确保配置文件存在且正确
     ensure_mcp_config()
     ensure_skills()
+
+    if not is_llm_configured():
+        logger.warning("LLM 配置不完整，跳过 FastAgent 初始化")
+        app.state.agents = None
+        app.state.backend_error = "LLM 配置不完整，请先填写 API Key、Base URL 和模型名称。"
+        yield
+        return
 
     # ---- 合并 secrets 到 config ----
     config = read_yaml_file(RUNTIME_CONFIG_PATH)
@@ -267,13 +459,22 @@ async def lifespan(app: FastAPI):
     @fast.agent(
         name="codesys_helper",
         instruction=(
-                "你是一个 CODESYS 自动化专家助手。请使用中文回答。"
-                "你拥有操作本地 CODESYS 的能力。当用户询问项目信息、变量、项目树、POU、构建、编译或逻辑诊断时，请调用 codesys MCP 服务器中的工具。"
-                "当用户请求生成、规划、验证或修复 CODESYS Structured Text/ST 代码时，请优先使用 AutoPLC 相关 Skills，并通过 Skill 中定义的本地脚本完成规划、案例检索、API 推荐、ST 生成和修复。"
-                "AutoPLC 不作为 MCP server 使用；不要调用 autoplc.* MCP 工具。"
-                "CODESYS MCP 仅用于实际项目交互、POU 操作、编译和构建。"
-            ),
-        servers=["codesys"],
+            "你是一个 CODESYS 自动化专家助手，必须使用中文。"
+            "所有 PLC、CODESYS 和 Structured Text 任务必须严格遵循以下流程："
+            "第一步，检查用户需求是否完整。"
+            "如果缺少实现所需的关键信息，必须先提出澄清问题，并立即停止本轮处理。"
+            "需求不完整时，禁止调用 AutoPLC 工具，禁止检索相似案例，禁止推荐 API，禁止生成完整代码。"
+            "第二步，需求完整后，先规范化原始需求，保留用户意图并整理任务、输入、输出和 POU 类型。"
+            "第三步，先调用 AutoPLC 检索相似案例，再结合原始需求和相似案例生成逻辑规划；"
+            "逻辑规划需明确输入、输出、状态、启动停止条件、故障保护、复位逻辑和反馈处理。"
+            "逻辑规划完成后，不要等待用户确认，也不要询问用户是否认可规划，必须自动继续后续流程。"
+            "第四步，按照以下顺序自动执行：推荐 ST API、生成完整 ST 代码。"
+            "如果用户要求验证代码，或提供了现有 CODESYS 项目上下文，则继续执行写入、编译和诊断修复流程。"
+            "没有项目上下文时，可以生成示例代码，但必须明确说明代码尚未经过 CODESYS 编译验证。"
+            "只有在创建 POU、写入文件、修改现有项目或执行其他项目变更操作之前，才需要用户明确确认。"
+            "不得跳过需求澄清、逻辑规划、相似案例检索和 API 推荐。"
+        ),
+        servers=["codesys", "autoplc"],
         default=True,
     )
     async def agent_definition():
@@ -292,6 +493,7 @@ async def lifespan(app: FastAPI):
 
     logger.info("[*] 正在关闭引擎...")
 
+
 app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
@@ -305,6 +507,12 @@ app.add_middleware(
 @app.get("/")
 async def root():
     return {"message": "后端 API 运行中，前端请访问 http://localhost:1420"}
+
+
+@app.get("/api/config-status", response_model=ConfigStatusResponse)
+async def config_status():
+    ensure_mcp_config()
+    return ConfigStatusResponse(configured=is_llm_configured())
 
 
 @app.get("/api/status", response_model=StatusResponse)
@@ -413,6 +621,7 @@ async def chat(req: ChatRequest):
         logger.error("聊天请求出错: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e)) from e
 
+
 @app.post("/api/command", response_model=ChatResponse)
 async def command(req: CommandRequest):
     if not hasattr(app.state, "agents") or app.state.agents is None:
@@ -442,10 +651,9 @@ async def get_settings():
     return SettingsResponse(
         api_key=str(generic_secrets.get("api_key", "")),
         base_url=str(generic_config.get("base_url", "")),
-        model_name=_model_name_from_default_model(
-            str(config.get("default_model", ""))
-        ),
+        model_name=_model_name_from_default_model(str(config.get("default_model", ""))),
     )
+
 
 @app.post("/api/settings", response_model=SettingsResponse)
 async def save_settings(req: SettingsUpdateRequest):
@@ -489,16 +697,12 @@ async def save_settings(req: SettingsUpdateRequest):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--autoplc-mcp"]:
+        from autoplc_mcp.server import main
+
+        main()
+        sys.exit(0)
+
     import uvicorn
-
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(logging.INFO)
-    console_handler.setFormatter(
-        logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-    )
-
-    root_logger = logging.getLogger()
-    root_logger.addHandler(console_handler)
-    root_logger.setLevel(logging.INFO)
 
     uvicorn.run(app, host="127.0.0.1", port=8000)

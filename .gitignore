@@ -1,23 +1,63 @@
+# ==================== Python 环境及缓存 ====================
+.venv/
 __pycache__/
+*.pyc
+*.pyo
 .pytest_cache/
 .ruff_cache/
-.venv/
-.vscode/                  
+.mypy_cache/
+*.egg-info/
+
+# ==================== 编辑器配置 ====================
+.vscode/
+.idea/
+
+# ==================== 前端及 Rust 依赖 ====================
 node_modules/
+target/
+
+# ==================== 编译及打包产物 ====================
 build/
 dist/
-output/
-plan/                     
-target/                   
+/codesys-app/autoplc-mcp/
+/codesys-app/src-tauri/binaries/
 
+# ==================== MCP 服务器（通过 Release 发布） ====================
+/mcptoolkit-for-codesys/
+
+# ==================== 本地模型权重 ====================
+/autoplc_mcp/models/bge-small-en-v1.5/model.safetensors
+
+# ==================== Fast-Agent 运行记录 ====================
+**/.fast-agent/sessions/
+**/.fast-agent/fast-agent-log.jsonl
+**/.fast-agent/.check_for_update_done
+
+# ==================== 临时文件及运行结果 ====================
+/tmp/
+/output/
+/plan/
 *.log
-.fast-agent/sessions/
-.fast-agent/fast-agent-log.jsonl
+
+# ==================== CODESYS 运行状态 ====================
+/workdir/log/
+/workdir/watcher.heartbeat
+/workdir/watcher.ready
+
+# ==================== 密钥及环境变量 ====================
 *.secrets.yaml
+*.secrets.yml
 .env
 .env.*
+!.env.example
+!.env.sample
 
-workdir/log/
-workdir/watcher.heartbeat
-workdir/watcher.ready
-tests/
+# ==================== 发布压缩包 ====================
+MCP-Servers*.zip
+MCP-Servers*.rar
+MCP-Servers*.7z
+
+# ==================== 操作系统临时文件 ====================
+.DS_Store
+Thumbs.db
+desktop.ini

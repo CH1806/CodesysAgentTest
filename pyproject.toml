@@ -51,6 +51,11 @@ dependencies = [
     "starlette==1.3.1",
     "uritemplate==4.2.0",
     "filelock==3.29.1",
+    "jieba>=0.42.1",
+    "numpy>=2",
+    "rank-bm25>=0.2.2",
+    "torch>=2.0",
+    "transformers>=4.40",
 ]
 
 [project.optional-dependencies]
@@ -111,6 +116,9 @@ allow-direct-references = true
 
 [tool.hatch.build]
 include = [
+    "autoplc_mcp/**/*.py",
+    "autoplc_mcp/data/**/*",
+    "autoplc_mcp/README.md",
     "src/fast_agent/**/*.py",
     "src/fast_agent/resources/**/*",
     "resources/shared/**/*",
@@ -119,7 +127,7 @@ include = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/fast_agent"]
+packages = ["src/fast_agent", "autoplc_mcp"]
 artifacts = [
     "src/fast_agent/resources/examples/**/*",
 ]

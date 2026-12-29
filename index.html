@@ -64,7 +64,7 @@
             border-radius: 3px;
         }
 
-        /* 正在输入动画 */
+        /* 姝ｅ湪杈撳叆鍔ㄧ敾 */
         .typing {
             display: flex;
             gap: 4px;
@@ -125,6 +125,9 @@
             </div>
 
             <div class="flex items-center gap-2">
+                <button id="refresh-config-btn" class="px-3 py-1 rounded-full bg-black/40 border border-[#333] text-[10px] text-gray-400 font-bold uppercase hover:text-white hover:border-blue-500/50 transition-all">
+                    &#21047;&#26032;&#37197;&#32622;
+                </button>
                 <button id="settings-btn"
                         class="px-3 py-1 rounded-full bg-black/40 border border-[#333] text-[10px] text-gray-400 font-bold uppercase hover:text-white hover:border-blue-500/50 transition-all">
                     Settings
@@ -159,7 +162,7 @@
         <div class="w-full max-w-lg rounded-2xl bg-[#1a1a1a] border border-[#333] shadow-2xl">
             <div class="flex items-center justify-between px-6 py-4 border-b border-[#333]">
                 <h2 class="text-base font-semibold text-white">Settings</h2>
-                <button id="close-settings-btn" class="text-gray-400 hover:text-white text-2xl leading-none">×</button>
+                <button id="close-settings-btn" class="text-gray-400 hover:text-white text-2xl leading-none">脳</button>
             </div>
 
             <div class="px-6 py-5 space-y-4">
@@ -186,7 +189,7 @@
                            class="w-full bg-[#252525] border border-[#444] rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
                            placeholder="gemini-3-flash-preview">
                     <p class="mt-2 text-[11px] text-gray-500">
-                        保存时会写成 <code class="text-gray-300">default_model: generic.&lt;model&gt;</code>
+                        淇濆瓨鏃朵細鍐欐垚 <code class="text-gray-300">default_model: generic.&lt;model&gt;</code>
                     </p>
                 </div>
             </div>
@@ -205,14 +208,15 @@
     </div>
 
 <script>
-    // 请注意这里是8000，不是8080！
-    const API_BASE = 'http://127.0.0.1:8000';
+    // 璇锋敞鎰忚繖閲屾槸8000锛屼笉鏄?080锛?    const API_BASE = 'http://127.0.0.1:8000';
 
     const chatBox = document.getElementById('chat-box');
     const userInput = document.getElementById('user-input');
     const sendBtn = document.getElementById('send-btn');
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
+
+    const refreshConfigBtn = document.getElementById('refresh-config-btn');
 
     const settingsBtn = document.getElementById('settings-btn');
     const settingsModal = document.getElementById('settings-modal');
@@ -224,6 +228,8 @@
     const modelNameInput = document.getElementById('model-name-input');
 
     const markedAvailable = typeof window.marked !== 'undefined';
+    const tauriInvoke = window.__TAURI__?.core?.invoke;
+    let statusTimer = null;
 
     function addMsg(type, text, isLoading = false) {
         const welcome = document.getElementById('welcome-msg');
@@ -264,7 +270,7 @@
                 statusDot.className = 'w-2 h-2 rounded-full bg-red-500';
                 statusText.textContent = 'Error';
                 clearInterval(statusTimer);
-                addMsg('ai', `⚠️ **后端初始化失败**，请查看安装目录下的 \`backend.log\` 文件。\n\n**错误信息**: ${data.error || '未知错误'}`);
+                addMsg('ai', `鈿狅笍 **鍚庣鍒濆鍖栧け璐?*锛岃鏌ョ湅瀹夎鐩綍涓嬬殑 \`backend.log\` 鏂囦欢銆俓n\n**閿欒淇℃伅**: ${data.error || '鏈煡閿欒'}`);
             } else {
                 statusDot.className = 'w-2 h-2 rounded-full bg-gray-500';
                 statusText.textContent = 'Offline';
@@ -275,6 +281,37 @@
         }
     }
 
+    function restartStatusTimer() {
+        if (statusTimer) {
+            clearInterval(statusTimer);
+        }
+
+        statusTimer = setInterval(checkStatus, 2000);
+    }
+
+    async function refreshConfig() {
+        if (!tauriInvoke) {
+            addMsg('ai', 'Backend restart is only available in the packaged app.');
+            return;
+        }
+
+        refreshConfigBtn.disabled = true;
+        refreshConfigBtn.textContent = 'Restarting';
+        statusDot.className = 'w-2 h-2 rounded-full bg-yellow-500';
+        statusText.textContent = 'Restarting';
+
+        try {
+            await tauriInvoke('restart_backend');
+            addMsg('ai', 'Configuration refreshed and backend restarted.');
+            restartStatusTimer();
+            checkStatus();
+        } catch (e) {
+            addMsg('ai', `Configuration refresh failed: ${e}`);
+        } finally {
+            refreshConfigBtn.disabled = false;
+            refreshConfigBtn.innerHTML = '&#21047;&#26032;&#37197;&#32622;';
+        }
+    }
    async function send() {
     const text = userInput.value.trim();
     if (!text) return;
@@ -306,8 +343,8 @@
         } else {
             addMsg(
                 'ai',
-                `❌ **请求出错**: ${data.detail || '未知错误'}\n\n` +
-                `(详细日志请查看 backend.log)`
+                `鉂?**璇锋眰鍑洪敊**: ${data.detail || '鏈煡閿欒'}\n\n` +
+                `(璇︾粏鏃ュ織璇锋煡鐪?backend.log)`
             );
         }
     } catch (e) {
@@ -316,7 +353,7 @@
 
         addMsg(
             'ai',
-            '❌ **连接错误**：无法连接到后端服务。请确认后端是否已启动。'
+            '鉂?**杩炴帴閿欒**锛氭棤娉曡繛鎺ュ埌鍚庣鏈嶅姟銆傝纭鍚庣鏄惁宸插惎鍔ㄣ€?
         );
     } finally {
         userInput.disabled = sendBtn.disabled = false;
@@ -338,7 +375,7 @@
         settingsModal.classList.remove('hidden');
         settingsModal.classList.add('flex');
         loadSettings().catch(() => {
-            addMsg('ai', '❌ 无法读取设置');
+            addMsg('ai', '鉂?鏃犳硶璇诲彇璁剧疆');
         });
     }
 
@@ -363,13 +400,13 @@
 
             const data = await res.json();
             if (!res.ok) {
-                throw new Error(data.detail || '保存失败');
+                throw new Error(data.detail || '淇濆瓨澶辫触');
             }
 
             closeSettings();
-            addMsg('ai', '✅ 设置已保存');
+            addMsg('ai', '鉁?璁剧疆宸蹭繚瀛?);
         } catch (e) {
-            addMsg('ai', `❌ 保存失败：${e.message}`);
+            addMsg('ai', `鉂?淇濆瓨澶辫触锛?{e.message}`);
         } finally {
             saveSettingsBtn.disabled = false;
         }
@@ -381,6 +418,7 @@
     };
 
     settingsBtn.onclick = openSettings;
+    refreshConfigBtn.onclick = refreshConfig;
     closeSettingsBtn.onclick = closeSettings;
     cancelSettingsBtn.onclick = closeSettings;
     saveSettingsBtn.onclick = saveSettings;
@@ -396,7 +434,7 @@
     });
 
     checkStatus();
-    const statusTimer = setInterval(checkStatus, 2000);
+    restartStatusTimer();
 </script>
 </body>
 </html>
